@@ -64,6 +64,11 @@ export interface SemanticAnalysisResult {
   processingTime: number;
 }
 
+/** Keys an LLM uses for an observation's heading, first match wins. */
+const OBS_HEAD_KEYS = ['title', 'heading', 'statement', 'category', 'key'] as const;
+/** Keys an LLM uses for an observation's paragraphs, in reading order. */
+const OBS_PART_KEYS = ['body', 'paragraphs', 'details', 'detail', 'reasoning', 'grounding'] as const;
+
 export class SemanticAnalysisAgent {
   /** Calls the proxy daemon as `wave-analysis-sem-analyze`, the route that
    *  picks this agent's model. */
@@ -2070,30 +2075,37 @@ Respond ONLY with a JSON object. Do not include markdown fences or any text outs
    * description replaced by seven repetitions of it — the rendered entity
    * panel showed nothing else.
    *
-   * A string wins. A `{title, body, details}` object — the shape a model
-   * picks for a "multi-paragraph observation" — becomes `title — body`
-   * followed by the details as a second paragraph, with a provenance tag the
-   * body opened with moved to the front, where the tagger and the viewers look
-   * for it. Before this, the object fell through to JSON.stringify and the
-   * insight documents and entity descriptions showed raw JSON. Any other
-   * object gets its first plausible text field. Anything else is
+   * A model asked for "multi-paragraph observations" often answers each one
+   * as an object instead of a string — `{title, body}`, `{heading, body}`,
+   * `{prefix, title, details}`, `{key, paragraphs[]}`, `{category, detail}`,
+   * `{statement, details}`, `{…, reasoning}` — or as a string holding such an
+   * object. Those used to fall through to JSON.stringify, and insight
+   * documents and entity descriptions showed raw JSON. An object whose keys
+   * are all observation fields (OBS_HEAD_KEYS, OBS_PART_KEYS, prefix, id)
+   * becomes `heading — first paragraph`, then the other paragraphs, with the
+   * provenance tag (from `prefix`, else the one the text opened with) in
+   * front, where the tagger and the viewers look for it.
+   *
+   * Any other object gets its first plausible text field. Anything else is
    * JSON-stringified rather than silently coerced, so a future shape change is
    * legible in the data instead of becoming "[object Object]" again.
    */
   static normalizeObservation(obs: unknown): string {
-    if (typeof obs === 'string') return obs;
-    if (obs && typeof obs === 'object') {
-      const rec = obs as Record<string, unknown>;
-      const text = (k: string) => (typeof rec[k] === 'string' ? (rec[k] as string).trim() : '');
-      const title = text('title');
-      let body = text('body');
-      const details = text('details');
-      if (body || details) {
-        const tag = /^\[(?:CGR|LLM|LLM\+CGR|SESSION|SESSION\+CGR)\]\s*/.exec(body)?.[0] ?? '';
-        body = body.slice(tag.length);
-        const head = title && body ? `${title} — ${body}` : title || body;
-        return `${tag.trim() ? `${tag.trim()} ` : ''}${[head, details].filter(Boolean).join('\n\n')}`;
+    if (typeof obs === 'string') {
+      // A string that is only a tag and an observation object: flatten that too.
+      const m = /^(\[[A-Z+]+\]\s*)?(\{[\s\S]*\})\s*$/.exec(obs.trim());
+      if (m) {
+        try {
+          const flat = SemanticAnalysisAgent.flattenObservationObject(JSON.parse(m[2]), (m[1] ?? '').trim());
+          if (flat !== null) return flat;
+        } catch { /* not JSON: an ordinary string */ }
       }
+      return obs;
+    }
+    if (obs && typeof obs === 'object') {
+      const flat = SemanticAnalysisAgent.flattenObservationObject(obs, '');
+      if (flat !== null) return flat;
+      const rec = obs as Record<string, unknown>;
       for (const key of ['observation', 'text', 'description', 'content', 'note', 'summary', 'value']) {
         const v = rec[key];
         if (typeof v === 'string' && v.trim().length > 0) return v;
@@ -2105,6 +2117,41 @@ Respond ONLY with a JSON object. Do not include markdown fences or any text outs
       }
     }
     return obs === null || obs === undefined ? '' : String(obs);
+  }
+
+  /**
+   * The text of an observation-shaped object (see normalizeObservation), or
+   * null when `obj` is not one — a config snippet the model quoted keeps its
+   * JSON. `outerTag` is the tag in front of a stringified object.
+   */
+  static flattenObservationObject(obj: unknown, outerTag: string): string | null {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+    const rec = obj as Record<string, unknown>;
+    const keys = Object.keys(rec);
+    const known = new Set<string>([...OBS_HEAD_KEYS, ...OBS_PART_KEYS, 'prefix', 'id']);
+    if (!keys.length || !keys.every(k => known.has(k))) return null;
+    if (!keys.some(k => (OBS_PART_KEYS as readonly string[]).includes(k))) return null;
+
+    const tagRe = /^\[(?:CGR|LLM|LLM\+CGR|SESSION|SESSION\+CGR)\]\s*/;
+    let tag = typeof rec.prefix === 'string' && tagRe.test(rec.prefix.trim() + ' ') ? rec.prefix.trim() : '';
+    const untag = (s: string) => {
+      const m = tagRe.exec(s);
+      if (m && !tag) tag = m[0].trim();
+      return m ? s.slice(m[0].length).trim() : s.trim();
+    };
+    const head = OBS_HEAD_KEYS.map(k => rec[k]).find((v): v is string => typeof v === 'string' && v.trim().length > 0);
+    const headText = head ? untag(head) : '';
+    const parts: string[] = [];
+    for (const k of OBS_PART_KEYS) {
+      const v = rec[k];
+      const list = Array.isArray(v) ? v : [v];
+      for (const x of list) if (typeof x === 'string' && x.trim()) parts.push(untag(x));
+    }
+    if (!tag) tag = outerTag;
+    const [first, ...rest] = parts.filter(Boolean);
+    const lead = headText && first ? `${headText} — ${first}` : headText || first || '';
+    const text = [lead, ...rest].filter(Boolean).join('\n\n');
+    return tag ? `${tag} ${text}` : text;
   }
 
   static autoTagObservations(observations: readonly unknown[], hadCgrContext: boolean): string[] {
