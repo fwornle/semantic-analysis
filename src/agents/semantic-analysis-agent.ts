@@ -1957,7 +1957,7 @@ ${codeBlock}
 
 ## Instructions
 Analyze this code component and produce a JSON response with:
-1. "observations" - An array of 5+ detailed multi-paragraph observations about architecture, patterns, trade-offs, and implementation details. Each observation MUST reference specific files/functions. AVOID generic statements — except a [SESSION] observation, which names its work record instead (see "How to use the work record" above, when present).${cgrInstructions}
+1. "observations" - An array of 5+ STRINGS, each a detailed multi-paragraph observation (plain text — not an object with title/body fields) about architecture, patterns, trade-offs, and implementation details. Each observation MUST reference specific files/functions. AVOID generic statements — except a [SESSION] observation, which names its work record instead (see "How to use the work record" above, when present).${cgrInstructions}
 2. "patterns" - An array of architectural patterns discovered (e.g. "Observer pattern for event handling", "Repository pattern for data access")
 3. "architectureNotes" - An array of architecture observations (e.g. "Uses dependency injection via constructor", "Tight coupling between X and Y")
 4. "codeReferences" - An array of specific file/line references grounding the analysis (e.g. "src/auth.ts:45 - JWT validation")
@@ -2070,14 +2070,30 @@ Respond ONLY with a JSON object. Do not include markdown fences or any text outs
    * description replaced by seven repetitions of it — the rendered entity
    * panel showed nothing else.
    *
-   * A string wins. An object gets its first plausible text field. Anything
-   * else is JSON-stringified rather than silently coerced, so a future shape
-   * change is legible in the data instead of becoming "[object Object]" again.
+   * A string wins. A `{title, body, details}` object — the shape a model
+   * picks for a "multi-paragraph observation" — becomes `title — body`
+   * followed by the details as a second paragraph, with a provenance tag the
+   * body opened with moved to the front, where the tagger and the viewers look
+   * for it. Before this, the object fell through to JSON.stringify and the
+   * insight documents and entity descriptions showed raw JSON. Any other
+   * object gets its first plausible text field. Anything else is
+   * JSON-stringified rather than silently coerced, so a future shape change is
+   * legible in the data instead of becoming "[object Object]" again.
    */
   static normalizeObservation(obs: unknown): string {
     if (typeof obs === 'string') return obs;
     if (obs && typeof obs === 'object') {
       const rec = obs as Record<string, unknown>;
+      const text = (k: string) => (typeof rec[k] === 'string' ? (rec[k] as string).trim() : '');
+      const title = text('title');
+      let body = text('body');
+      const details = text('details');
+      if (body || details) {
+        const tag = /^\[(?:CGR|LLM|LLM\+CGR|SESSION|SESSION\+CGR)\]\s*/.exec(body)?.[0] ?? '';
+        body = body.slice(tag.length);
+        const head = title && body ? `${title} — ${body}` : title || body;
+        return `${tag.trim() ? `${tag.trim()} ` : ''}${[head, details].filter(Boolean).join('\n\n')}`;
+      }
       for (const key of ['observation', 'text', 'description', 'content', 'note', 'summary', 'value']) {
         const v = rec[key];
         if (typeof v === 'string' && v.trim().length > 0) return v;
