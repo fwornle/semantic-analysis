@@ -19,6 +19,7 @@ import * as fs from 'fs';
 import * as fsPromises from 'fs/promises';
 import * as path from 'path';
 import type { KmCoreAdapter } from './km-core-adapter.js';
+import { toRepoRelative } from '../utils/repo-relative-path.js';
 
 // ---------------------------------------------------------------------------
 // saveSuccessfulWorkflowCompletion
@@ -138,7 +139,7 @@ export async function linkInsightDocuments(
           metadata: {
             ...oldMetadata,
             has_insight_document: true,
-            validated_file_path: filePath,
+            validated_file_path: toRepoRelative(filePath),
             last_updated: new Date().toISOString(),
           },
         });
