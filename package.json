@@ -23,7 +23,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.57.0",
-    "@fwornle/km-core": "file:../../lib/km-core/fwornle-km-core-0.1.0.tgz",
+    "@fwornle/km-core": "file:../../lib/km-core",
     "@google/generative-ai": "^0.24.1",
     "@modelcontextprotocol/sdk": "^1.0.3",
     "@types/cheerio": "^0.22.35",

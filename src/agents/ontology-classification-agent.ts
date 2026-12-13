@@ -41,6 +41,7 @@ import { HIERARCHY_ROOTS, HIERARCHY_ROOT_CLASS, isHierarchyRoot } from '@fwornle
 // closed-vocabulary keyword mapper, also imported by the backfill migration.
 import { classifyL2 } from './l2-subsystem-classifier.js';
 import { repositoryRoot } from '../data-paths.js';
+import { proposeOntologyClasses } from '../storage/ontology-proposals.js';
 // Surface witness — touching the named exports at runtime forces the import
 // to be retained by tree-shakers. HIERARCHY_ROOTS itself is referenced by
 // the test file so it cannot be dead-code-eliminated; this constant keeps
@@ -955,7 +956,7 @@ export class OntologyClassificationAgent {
   }
 
   /**
-   * Save extension suggestions to file
+   * Propose extension suggestions as held `ontology` changesets (P6).
    */
   private async saveSuggestions(
     suggestions: Array<{
@@ -966,46 +967,14 @@ export class OntologyClassificationAgent {
     }>
   ): Promise<void> {
     try {
-      const suggestionsPath = path.join(
-        this.basePath,
-        '.data/ontologies/suggestions/pending-classes.json'
-      );
-
-      // Load existing
-      let existing: any = { pending: [], metadata: { version: '1.0.0', lastUpdated: null } };
-      try {
-        const content = await fs.readFile(suggestionsPath, 'utf-8');
-        existing = JSON.parse(content);
-      } catch {
-        // File doesn't exist yet
-      }
-
-      // Add new suggestions
-      for (const suggestion of suggestions) {
-        // Check if already exists
-        const alreadyExists = existing.pending.some(
-          (p: any) => p.suggestedClassName === suggestion.suggestedClassName
-        );
-
-        if (!alreadyExists) {
-          existing.pending.push({
-            id: `suggestion-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-            ...suggestion,
-            createdAt: new Date().toISOString(),
-            status: 'pending',
-          });
-        }
-      }
-
-      existing.metadata.lastUpdated = new Date().toISOString();
-
-      // Save
-      await fs.mkdir(path.dirname(suggestionsPath), { recursive: true });
-      await fs.writeFile(suggestionsPath, JSON.stringify(existing, null, 2));
-
-      log('Saved extension suggestions', 'info', { count: suggestions.length });
+      const result = await proposeOntologyClasses(suggestions, { source: 'wave-analysis' });
+      log('Proposed ontology extensions', 'info', {
+        proposed: result.submitted.length,
+        skipped: result.skipped.length,
+        ...(result.error ? { error: result.error } : {}),
+      });
     } catch (error) {
-      log('Failed to save extension suggestions', 'warning', error);
+      log('Failed to propose ontology extensions', 'warning', error);
     }
   }
 

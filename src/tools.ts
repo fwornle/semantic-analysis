@@ -39,6 +39,7 @@ import { spawn } from "child_process";
 import { fileURLToPath } from "url";
 import { getState, dispatch } from './workflow-state-machine.js';
 import { InvalidTransitionError } from './shared/workflow-types/transitions.js';
+import { proposeOntologyClasses } from './storage/ontology-proposals.js';
 
 // ES module compatible __dirname
 const __filename = fileURLToPath(import.meta.url);
@@ -3044,7 +3045,7 @@ async function handleGetOntologyStatus(args: {
 - **Suggestion Threshold**: ${status.autoExtend.suggestionThreshold}
 - **Require Approval**: ${status.autoExtend.requireApproval}
 - **Similarity Threshold**: ${status.autoExtend.similarityThreshold}
-- **Suggestions Path**: ${status.autoExtend.suggestionsPath}
+- **Suggestions**: held ontology changesets on obs-api (/viewer/coding?mode=changes)
 
 ## Classification Settings
 - **Use Upper**: ${config.classification?.useUpper}
@@ -3338,21 +3339,6 @@ async function handleSuggestOntologyExtension(args: {
   const config = configManager.getConfig();
   const basePath = process.env.KNOWLEDGE_BASE_PATH || repositoryRoot();
 
-  // Load pending suggestions
-  const suggestionsPath = path.join(
-    basePath,
-    config.autoExtend?.suggestionsPath || '.data/ontologies/suggestions',
-    'pending-classes.json'
-  );
-
-  let existingSuggestions: any = { pending: [], metadata: { version: '1.0.0', lastUpdated: null } };
-  try {
-    const content = await fs.readFile(suggestionsPath, 'utf-8');
-    existingSuggestions = JSON.parse(content);
-  } catch (error) {
-    // File might not exist yet
-  }
-
   // Load current entities for analysis if not provided
   let entitiesToAnalyze = args.entities_to_analyze || [];
 
@@ -3460,6 +3446,7 @@ async function handleSuggestOntologyExtension(args: {
       extendsClass: suggestedParent,
       properties: [],
       exampleEntities: [],
+      sourceType: entityType,
       confidence: 0.7,
       createdAt: new Date().toISOString(),
       status: 'pending',
@@ -3468,17 +3455,21 @@ async function handleSuggestOntologyExtension(args: {
     newSuggestions.push(suggestion);
   }
 
-  // Add new suggestions to existing
-  existingSuggestions.pending.push(...newSuggestions);
-  existingSuggestions.metadata.lastUpdated = new Date().toISOString();
-
-  // Save updated suggestions
-  try {
-    const suggestionsDir = path.dirname(suggestionsPath);
-    await fs.mkdir(suggestionsDir, { recursive: true });
-    await fs.writeFile(suggestionsPath, JSON.stringify(existingSuggestions, null, 2));
-  } catch (error) {
-    log("Failed to save suggestions", "warning", error);
+  // Each suggestion becomes a held `ontology` changeset on obs-api (P6).
+  const proposed = await proposeOntologyClasses(
+    newSuggestions.map((sg) => ({
+      suggestedClassName: sg.suggestedClassName,
+      extendsClass: sg.extendsClass,
+      description: sg.description,
+      matchingObservations: [sg.sourceType],
+      confidence: sg.confidence,
+    })),
+    { source: 'agent' },
+  );
+  for (const sg of newSuggestions) {
+    sg.status = proposed.submitted.includes(sg.suggestedClassName)
+      ? 'held for review'
+      : `not proposed: ${proposed.skipped.find((x) => x.className === sg.suggestedClassName)?.reason ?? proposed.error ?? 'unknown'}`;
   }
 
   // Format response
@@ -3489,7 +3480,7 @@ async function handleSuggestOntologyExtension(args: {
 - **Known Ontology Classes**: ${knownClasses.size}
 - **Unmatched Types Found**: ${unmatchedTypes.length}
 - **New Suggestions Generated**: ${newSuggestions.length}
-- **Total Pending Suggestions**: ${existingSuggestions.pending.length}
+- **Proposed as changesets**: ${proposed.submitted.length}${proposed.error ? ` (obs-api: ${proposed.error})` : ''}
 
 `;
 
@@ -3497,7 +3488,6 @@ async function handleSuggestOntologyExtension(args: {
     responseText += `## New Suggestions\n\n`;
     for (const suggestion of newSuggestions) {
       responseText += `### ${suggestion.suggestedClassName}
-- **ID**: ${suggestion.id}
 - **Description**: ${suggestion.description}
 - **Extends**: ${suggestion.extendsClass}
 - **Confidence**: ${(suggestion.confidence * 100).toFixed(0)}%
@@ -3520,9 +3510,8 @@ async function handleSuggestOntologyExtension(args: {
   }
 
   responseText += `\n## Next Steps
-1. Review pending suggestions in VKB viewer
-2. Approve or reject each suggestion
-3. Approved classes will be added to the lower ontology
+Review the held ontology changesets in the viewer (/viewer/coding?mode=changes).
+Accepting one adds the class to the curated ontology and reloads the registry.
 `;
 
   return {
@@ -3532,7 +3521,7 @@ async function handleSuggestOntologyExtension(args: {
       known_classes: knownClasses.size,
       unmatched_types: unmatchedTypes.length,
       new_suggestions: newSuggestions.length,
-      total_pending: existingSuggestions.pending.length,
+      proposed: proposed.submitted.length,
       suggestions: newSuggestions,
     },
   };
