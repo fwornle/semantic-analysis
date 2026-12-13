@@ -8,6 +8,8 @@
 
 import express, { Router } from 'express';
 import type { Request, Response } from 'express';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { createKmCoreRouter, GraphKMStore, type GraphKMStoreOptions } from "@fwornle/km-core";
@@ -71,9 +73,8 @@ app.use(express.json());
 // ---------------------------------------------------------------------------
 const REPOSITORY_PATH = repositoryRoot();
 
-// The graph store lives under the DATA root, not the repo — obs-api on the host
-// opens this same LevelDB (hence the documented LOCK contention), so both sides
-// MUST derive it from lib/paths or they silently hold two different graphs.
+// The graph store lives under the DATA root, not the repo, derived from
+// lib/paths like obs-api's — except in a container (see KM_DB_PATH below).
 //
 // Top-level await is available here (module ESNext, target ES2022) and the store
 // has to exist before the routes below are built.
@@ -82,8 +83,19 @@ const REPOSITORY_PATH = repositoryRoot();
 // schema that every install needs an identical copy of, not user data.
 const DATA = await dataPaths(REPOSITORY_PATH);
 DATA.ensureDataHome();
+
+// In a container the data home is the HOST's, bind-mounted, and obs-api has
+// that LevelDB open on the host. LevelDB's LOCK does not hold across the VM's
+// file share: on 2026-12-12 this server opened it while obs-api restarted,
+// rewrote CURRENT to its own manifest and deleted obs-api's, and the host's
+// later compactions left the graph pointing at tables that no longer existed
+// ("Corruption: missing files" on the next obs-api start). So in a container
+// this store keeps a LevelDB of its own and hydrates from the exports, which
+// is all it serves (obs-api is the KB's writer).
+const IN_CONTAINER = fs.existsSync('/.dockerenv') || fs.existsSync('/run/.containerenv');
+const KM_DB_PATH = IN_CONTAINER ? path.join(os.tmpdir(), 'sse-server-graph', 'leveldb') : DATA.graphDbDir();
 const kmStore = new GraphKMStore({
-  dbPath: DATA.graphDbDir(),
+  dbPath: KM_DB_PATH,
   exportDir: DATA.graphExportsDir(),
   // T4: read every project's export (coding lib/kb/layout.mjs, 'local' mode).
   layout: (await localKbLayout(REPOSITORY_PATH)) as GraphKMStoreOptions['layout'],
