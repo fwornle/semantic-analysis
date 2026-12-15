@@ -149,7 +149,7 @@ export async function acquireKmStore(opts: AcquireOptions): Promise<AcquiredStor
         'The knowledge graph is the `knowledge` database of the dolt sql-server ' +
         'that supervisord runs in the coding-services container (program `dolt`). ' +
         'Check that it is RUNNING:\n' +
-        '  docker exec coding-services supervisorctl status dolt',
+        '  docker exec coding-services supervisorctl status backend-services:dolt',
     );
   }
 

@@ -376,7 +376,7 @@ async function openKmStore(): Promise<boolean> {
     const errorMsg = redactDoltPassword(err instanceof Error ? err.message : String(err));
     log(
       `[sse-server] km-core GraphKMStore open failed (${KM_DOLT_WHERE}): ${errorMsg}; ` +
-        `retrying in ${KM_OPEN_RETRY_MS / 1000}s. Check: docker exec coding-services supervisorctl status dolt`,
+        `retrying in ${KM_OPEN_RETRY_MS / 1000}s. Check: docker exec coding-services supervisorctl status backend-services:dolt`,
       'error',
     );
     return false;
