@@ -2,8 +2,9 @@
 /**
  * Phase 42 Plan 07 — Qdrant rebuild from migrated km-core store.
  *
- * Invokes km-core's syncQdrantFromStore against
- * .data/knowledge-graph-migrated/leveldb/ and upserts every entity with a
+ * Invokes km-core's syncQdrantFromStore against the Dolt `knowledge` database
+ * (`--database=<name>` picks another; KM_DOLT_URL picks the server), read
+ * through a read-only store, and upserts every entity with a
  * non-empty embedding into the supplied Qdrant collection (default
  * 'kg_entities'). Idempotent — re-running overwrites the same point IDs.
  *
@@ -11,7 +12,7 @@
  *
  *   node /coding/integrations/semantic-analysis/scripts/42-07-sync-qdrant.mjs \
  *     [--collection=kg_entities] [--qdrant-url=http://coding-qdrant:6333] \
- *     [--data-dir=/coding/.data/knowledge-graph-migrated/leveldb] \
+ *     [--database=knowledge] \
  *     [--ontology-dir=/coding/.data/ontologies] \
  *     [--batch=100]
  *
@@ -20,6 +21,7 @@
  */
 
 import { GraphKMStore, syncQdrantFromStore } from '@fwornle/km-core';
+import { dataPaths } from '../dist/data-paths.js';
 
 const args = Object.fromEntries(
   process.argv.slice(2).map((a) => {
@@ -30,7 +32,7 @@ const args = Object.fromEntries(
 
 const COLLECTION = args.collection || 'kg_entities';
 const QDRANT_URL = args['qdrant-url'] || process.env.QDRANT_URL || 'http://coding-qdrant:6333';
-const DATA_DIR = args['data-dir'] || '/coding/.data/knowledge-graph-migrated/leveldb';
+const DATABASE = args.database || 'knowledge';
 const ONTOLOGY_DIR = args['ontology-dir'] || '/coding/.data/ontologies';
 const BATCH = parseInt(args.batch || '100', 10);
 
@@ -53,9 +55,12 @@ async function main() {
   const before = await qdrantCount(COLLECTION);
   diag(`baseline: ${COLLECTION} has ${before ?? 'unknown'} points`);
 
+  const DATA = await dataPaths();
+  const dolt = { ...DATA.doltConnection(DATABASE), readOnly: true };
+  diag(`store: ${dolt.host}:${dolt.port}/${dolt.database} (read-only)`);
   const store = new GraphKMStore({
-    dbPath: DATA_DIR,
-    exportDir: DATA_DIR.replace(/leveldb$/, 'exports'),
+    dolt,
+    exportDir: DATA.graphExportsDir(),
     ontologyDir: ONTOLOGY_DIR,
     domains: ['coding'],
     debounceMs: 5000,

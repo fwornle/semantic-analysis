@@ -4,27 +4,29 @@
  *
  * One-shot script that walks B's existing `.data/knowledge-graph/` LevelDB,
  * rewrites every entity to canonical km-core Entity shape per the
- * 42-RESEARCH.md §4 mapping table, and writes the result to a fresh km-core
- * GraphKMStore dataDir. Per D-54b ("continuity over cleanliness") this is
+ * 42-RESEARCH.md §4 mapping table, and writes the result into a km-core
+ * GraphKMStore on a Dolt database (`--database`, created when missing;
+ * KM_DOLT_URL picks the server). Per D-54b ("continuity over cleanliness") this is
  * the IN-PLACE path — preserves classification + naming work that has
  * accumulated across past wave-analysis runs.
  *
- * The script ONLY writes to the target dataDir. The atomic directory swap
- * (`mv .data/knowledge-graph .data/knowledge-graph.pre-42-backup && mv
- * .data/knowledge-graph-migrated .data/knowledge-graph`) is Plan 7's
- * territory.
+ * The script ONLY writes to the target database and the target directory
+ * (JSON exports + error log). `--database` has no default, so it never writes
+ * the live `knowledge` database by accident.
  *
  * Usage:
  *   node scripts/migrate-leveldb-to-kmcore.mjs \
  *       --source=.data/knowledge-graph \
  *       --target=.data/knowledge-graph-migrated \
+ *       --database=kb_migrated \
  *       --ontology-dir=.data/ontologies \
  *       --run-id=phase-42-migration-2026-05-23 \
  *       [--dry-run] [--batch-size=N] [--resume]
  *
  * Flags:
  *   --source=<path>       Source LevelDB directory.   Default .data/knowledge-graph
- *   --target=<path>       Destination km-core dataDir Default .data/knowledge-graph-migrated
+ *   --target=<path>       Target dir for JSON exports + error log. Default .data/knowledge-graph-migrated
+ *   --database=<name>     Target Dolt database (required unless --dry-run).
  *   --ontology-dir=<path> Ontology directory (D-53)  Default .data/ontologies
  *   --dry-run             Count + validate, write nothing.
  *   --batch-size=<N>      Write batch chunk size.     Default 100
@@ -51,6 +53,7 @@ import {
   parseEntityId,
   OntologyRegistry,
 } from '@fwornle/km-core';
+import { dataPaths } from '../dist/data-paths.js';
 
 // ---------------------------------------------------------------------------
 // CLI flag parsing — no new deps; pure process.argv walk.
@@ -60,6 +63,7 @@ function parseArgs(argv) {
   const args = {
     source: '.data/knowledge-graph',
     target: '.data/knowledge-graph-migrated',
+    database: null,
     ontologyDir: '.data/ontologies',
     dryRun: false,
     batchSize: 100,
@@ -78,6 +82,8 @@ function parseArgs(argv) {
       args.source = a.slice('--source='.length);
     } else if (a.startsWith('--target=')) {
       args.target = a.slice('--target='.length);
+    } else if (a.startsWith('--database=')) {
+      args.database = a.slice('--database='.length);
     } else if (a.startsWith('--ontology-dir=')) {
       args.ontologyDir = a.slice('--ontology-dir='.length);
     } else if (a.startsWith('--batch-size=')) {
@@ -97,7 +103,8 @@ function printUsage() {
       '',
       'Flags:',
       '  --source=<path>       Source LevelDB dir (default .data/knowledge-graph)',
-      '  --target=<path>       Target km-core dataDir (default .data/knowledge-graph-migrated)',
+      '  --target=<path>       Target dir for JSON exports + error log (default .data/knowledge-graph-migrated)',
+      '  --database=<name>     Target Dolt database, created when missing (required unless --dry-run)',
       '  --ontology-dir=<path> Ontology dir (default .data/ontologies)',
       '  --dry-run             Count + validate, write nothing.',
       '  --batch-size=<N>      Write batch size (default 100).',
@@ -354,17 +361,20 @@ async function main() {
   const sourceDir = path.resolve(args.source);
   const targetDir = path.resolve(args.target);
   const ontologyDir = path.resolve(args.ontologyDir);
-  const dbPath = path.join(targetDir, 'leveldb');
   const exportDir = path.join(targetDir, 'exports');
   const errorsLog = path.join(targetDir, 'migration-errors.log');
 
+  if (!args.dryRun && !args.database) {
+    process.stderr.write('[42-05] --database=<name> is required (the target Dolt database)\n');
+    process.exit(2);
+  }
+
   process.stderr.write(
-    `[42-05] starting: source=${sourceDir} target=${targetDir} ontologyDir=${ontologyDir} dryRun=${args.dryRun} batchSize=${args.batchSize} runId=${runId}\n`,
+    `[42-05] starting: source=${sourceDir} target=${targetDir} database=${args.database ?? '-'} ontologyDir=${ontologyDir} dryRun=${args.dryRun} batchSize=${args.batchSize} runId=${runId}\n`,
   );
 
   if (!args.dryRun) {
     fs.mkdirSync(targetDir, { recursive: true });
-    fs.mkdirSync(dbPath, { recursive: true });
     fs.mkdirSync(exportDir, { recursive: true });
   }
 
@@ -436,8 +446,12 @@ async function main() {
   // write anything).
   let store = null;
   if (!args.dryRun) {
+    const DATA = await dataPaths();
+    // Every batch is its own Dolt commit (no debounce): a one-shot script
+    // exits right after, and close() must have nothing left to flush.
+    const dolt = { ...DATA.doltConnection(args.database), createDatabase: true, commitDebounceMs: 0 };
     store = new GraphKMStore({
-      dbPath,
+      dolt,
       exportDir,
       ontologyDir,
       ontologyStrict: false,

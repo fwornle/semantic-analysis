@@ -1104,12 +1104,10 @@ async function handleExecuteWorkflow(args: any): Promise<any> {
 
     // ── The UKB workflows run in obs-api, not in a spawned child ───────────
     //
-    // km-core's LevelDB is single-owner-rw and obs-api owns it for the life of
-    // that process. A child spawned from here cannot open it: every
-    // wave-analysis run after the Plan 44-12 cutover (2026-06-04) exited 1 one
-    // second in with "Database failed to open", and batch-, incremental- and
-    // complete-analysis joined it once CoordinatorAgent was pointed at the
-    // canonical store. Hand the run to the owner over HTTP instead — it
+    // obs-api is the knowledge graph's single writer for the life of its
+    // process. A child spawned from here would open a second store on the same
+    // Dolt database — a second writer with its own cached graph. Hand the run
+    // to the owner over HTTP instead — it
     // executes the same run-wave-analysis.ts / run-coordinator-workflow.ts
     // against its own open store and writes the same progress file, so the
     // dashboard, the status tool and the [📚] badge all see an unchanged shape.
@@ -1191,8 +1189,8 @@ async function handleExecuteWorkflow(args: any): Promise<any> {
         return notStarted([
           `Could not reach obs-api at ${runUrl}: ${msg}`,
           '',
-          `${workflow_name} runs inside obs-api because km-core's LevelDB is`,
-          'single-owner and obs-api holds it. Check the daemon:',
+          `${workflow_name} runs inside obs-api because obs-api is the`,
+          "knowledge graph's single writer. Check the daemon:",
           '',
           '```',
           'launchctl list | grep com.coding.obs-api',
@@ -1465,7 +1463,7 @@ async function handleExecuteWorkflow(args: any): Promise<any> {
       resultText += "Expected locations for generated files:\n";
       resultText += "- `knowledge-management/insights/` - Insight documents\n";
       resultText += "- `.data/knowledge-export/coding.json` - Knowledge base export (git-tracked)\n";
-      resultText += "- `.data/knowledge-graph/` - LevelDB persistent storage\n";
+      resultText += "- Dolt database `knowledge` (coding-services dolt sql-server) - persistent storage\n";
       resultText += "- Generated PlantUML diagrams (.puml and .png files)\n\n";
       resultText += "**VERIFY**: Run `git status` to confirm which files were actually modified.\n";
     }

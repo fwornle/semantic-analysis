@@ -7,8 +7,13 @@
  *
  * Tests use `child_process.spawn` to drive the real script against per-test
  * fixture LevelDB directories. Each test seeds a fresh tmpdir LevelDB with a
- * known-shape entity set, runs the script, then asserts both the on-disk
- * target km-core store AND the exit code / stderr summary line.
+ * known-shape entity set, runs the script into a Dolt database of its own,
+ * then asserts the target store (its JSON exports, and the database itself
+ * in Test 1) AND the exit code / stderr summary line.
+ *
+ * The Dolt server is a real, throwaway one from coding's
+ * tests/helpers/dolt-test-server.mjs (or the one KM_DOLT_URL names). Without
+ * `dolt` installed the suite is skipped, with the reason.
  *
  * Run via:
  *   cd integrations/semantic-analysis
@@ -39,16 +44,19 @@
  *           NOTHING to the target dataDir.
  *   Test 9a: error budget OK — 1/20 malformed (5% exactly) exits 0.
  *   Test 9b: error budget exceeded — 2/20 malformed (10%) exits non-zero.
+ *   Test 10: a real run without --database exits 2 and writes nothing.
  */
 
-import { describe, it, before, after } from 'node:test';
+import { describe, it, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Level } from 'level';
+import { dataPaths } from '../data-paths.js';
 
 // ---------------------------------------------------------------------------
 // Constants — resolve the script and the km-core ontology dir
@@ -61,6 +69,23 @@ const SCRIPT_PATH = path.join(SUBMODULE_ROOT, 'scripts', 'migrate-leveldb-to-kmc
 // Coding repo root: submodule is at integrations/semantic-analysis
 const CODING_ROOT = path.resolve(SUBMODULE_ROOT, '..', '..');
 const ONTOLOGY_DIR = path.join(CODING_ROOT, '.data', 'ontologies');
+
+// A real dolt sql-server: the one KM_DOLT_URL names, else a throwaway one the
+// helper starts (and kills when this process exits). The helper sets
+// KM_DOLT_URL, which the spawned script inherits.
+const doltHelper = (await import(
+  pathToFileURL(path.join(CODING_ROOT, 'tests', 'helpers', 'dolt-test-server.mjs')).href
+)) as { HAS_DOLT: boolean; ensureDoltForTests(): Promise<unknown> };
+const SKIP_DOLT: string | false =
+  !process.env.KM_DOLT_URL && !doltHelper.HAS_DOLT
+    ? 'dolt is not installed — install Dolt 2.8.3 to run the migration tests'
+    : false;
+if (!SKIP_DOLT) await doltHelper.ensureDoltForTests();
+
+/** One Dolt database per target dir, so two runs on one target share it. */
+function databaseFor(target: string): string {
+  return `mig_${createHash('sha256').update(target).digest('hex').slice(0, 12)}`;
+}
 
 // ---------------------------------------------------------------------------
 // Fixture helpers
@@ -176,7 +201,11 @@ interface ScriptOutcome {
   stdout: string;
 }
 
-function runScript(args: string[]): ScriptOutcome {
+function runScript(args: string[], opts: { noDatabase?: boolean } = {}): ScriptOutcome {
+  const target = args.find((a) => a.startsWith('--target='))?.slice('--target='.length);
+  if (target && !opts.noDatabase && !args.some((a) => a.startsWith('--database='))) {
+    args = [...args, `--database=${databaseFor(target)}`];
+  }
   const result = spawnSync('node', [SCRIPT_PATH, ...args], {
     encoding: 'utf-8',
     timeout: 30_000,
@@ -261,7 +290,7 @@ after(() => {
   }
 });
 
-describe('migrate-leveldb-to-kmcore (Phase 42 Plan 05)', () => {
+describe('migrate-leveldb-to-kmcore (Phase 42 Plan 05)', { skip: SKIP_DOLT }, () => {
   it('Test 1: happy path — 10 entities migrate to canonical km-core shape', async () => {
     const source = tmpDirSuffix('t1-src');
     const target = tmpDirSuffix('t1-tgt');
@@ -292,6 +321,20 @@ describe('migrate-leveldb-to-kmcore (Phase 42 Plan 05)', () => {
       assert.ok(e.validUntil === null || e.validUntil === undefined);
       const meta = e.metadata as Record<string, unknown>;
       assert.equal(meta.subsystem, 'wave-analysis');
+    }
+
+    // The target is the Dolt database: a read-only store over it holds the 10.
+    const DATA = await dataPaths(CODING_ROOT);
+    const { GraphKMStore } = await import('@fwornle/km-core');
+    const dolt = { ...DATA.doltConnection(databaseFor(target)), readOnly: true };
+    const store = new GraphKMStore({ dolt, exportDir: path.join(target, 'exports'), ontologyDir: ONTOLOGY_DIR, ontologyStrict: false });
+    await store.open();
+    try {
+      const names: string[] = [];
+      for await (const e of store.iterate(undefined, { includeSuperseded: true })) names.push(e.name);
+      assert.equal(names.length, 10, `Dolt database holds ${names.length} entities, expected 10`);
+    } finally {
+      await store.close();
     }
   });
 
@@ -613,5 +656,20 @@ describe('migrate-leveldb-to-kmcore (Phase 42 Plan 05)', () => {
     assert.ok(outcome.summary);
     assert.equal(outcome.summary!.errorCount, 2);
     assert.equal(outcome.summary!.totalEntities, 20);
+  });
+
+  it('Test 10: a real run without --database exits 2 and writes nothing', async () => {
+    const source = tmpDirSuffix('t10-src');
+    const target = tmpDirSuffix('t10-tgt');
+    cleanupDirs.push(source, target);
+
+    await seedLevelDb(source, tenEntityFixture());
+    const outcome = runScript(
+      [`--source=${source}`, `--target=${target}`, `--ontology-dir=${ONTOLOGY_DIR}`, '--run-id=test10-run'],
+      { noDatabase: true },
+    );
+    assert.equal(outcome.status, 2, `expected exit 2; stderr=\n${outcome.stderr}`);
+    assert.match(outcome.stderr, /--database=<name> is required/);
+    assert.equal(fs.existsSync(target), false, 'target dir was created');
   });
 });

@@ -442,7 +442,7 @@ export class ContentValidationAgent {
     try {
       // Phase 42.2 Plan 04 — adapter must be set via setKmCoreAdapter() before
       // calling this method. Lazy-init is no longer possible because the
-      // km-core GraphKMStore needs an ontologyDir / dbPath that this class
+      // km-core GraphKMStore needs an ontologyDir / Dolt connection that this class
       // cannot synthesize standalone (the legacy GraphDatabaseAdapter had no
       // such requirement). Coordinator + tools handlers wire the adapter
       // upstream before calling here.
@@ -1679,7 +1679,7 @@ export class ContentValidationAgent {
       {
         pattern: /shared-memory-\w+\.json/gi,
         message: "References shared-memory JSON files (deprecated)",
-        suggestion: "Update to reference Graphology + LevelDB storage"
+        suggestion: "Update to reference km-core GraphKMStore (Graphology + Dolt) storage"
       },
       {
         pattern: /SynchronizationAgent/gi,
@@ -2878,7 +2878,7 @@ Respond with a JSON array:
       if (codebaseState.existingComponents?.includes('KmCoreAdapter')) {
         observations.push({
           type: 'implementation',
-          content: `Knowledge persistence routes through KmCoreAdapter (Phase 42-01 strangler) backed by @fwornle/km-core GraphKMStore (LevelDB + JSON exports)`,
+          content: `Knowledge persistence routes through KmCoreAdapter (Phase 42-01 strangler) backed by @fwornle/km-core GraphKMStore (Graphology over the Dolt knowledge database + JSON exports)`,
           date: now,
           metadata: { confidence: 0.95, source: 'codebase-scan', refreshedAt: now }
         });

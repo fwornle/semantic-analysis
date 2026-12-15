@@ -573,13 +573,9 @@ export class WaveController {
       // km-core is now the only persistence backend; bootstrap is mandatory
       // and any failure aborts the wave run.
       //
-      // dbPath/exportDir point at .data/knowledge-graph/{leveldb,exports}
-      // — the canonical store after Phase 42.2 Plan 05's atomic dir-swap.
-      // (Pre-swap, this pointed at .data/knowledge-graph-migrated/ as a
-      // Phase 42-07 Phase A transitional measure; Plan 05 collapsed the two
-      // dirs into the single canonical location and reverted this path. Three
-      // OTHER openers kept the transitional path until 2026-10-01 and were
-      // addressing a directory that existed nowhere.)
+      // The store is the Dolt `knowledge` database (lib/paths
+      // doltConnection) with its JSON exports in lib/paths graphExportsDir() —
+      // the same database obs-api and sse-server open.
       //
       // The curated `.data/ontologies/obs-api/` dir IS now the strict superset
       // this comment used to claim it was. It wasn't: it carried four symlinks
@@ -594,7 +590,7 @@ export class WaveController {
         //   injected      in-process inside the store's OWNER (obs-api). Already
         //                 open, and stays open after we finish, so release() is
         //                 a no-op — do NOT close a store you borrowed.
-        //   not injected  a private store at the canonical dbPath, opened against
+        //   not injected  a private store on the `knowledge` database, opened against
         //                 the curated ontology dir obs-api uses, because
         //                 `.data/ontologies` lacks the LearningArtifact axis and
         //                 a standalone run would see a different vocabulary over

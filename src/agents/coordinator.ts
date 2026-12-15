@@ -350,13 +350,13 @@ export class CoordinatorAgent {
   private team: string | undefined;
   private acquiredStore: AcquiredStore | null = null;
   // A store the CALLER owns and keeps open — obs-api's, when a batch workflow
-  // runs inside the process that holds km-core's single-owner LevelDB lock.
+  // runs inside the knowledge graph's single writer.
   // Borrowed, so shutdown()'s release() leaves it open.
   private injectedKmStore: object | undefined;
   // Phase 42.2 Plan 04 — km-core adapter replaces the legacy GraphDatabaseAdapter.
   // Constructed lazily inside doInitializeAgents() so we can use the same
-  // GraphKMStore bootstrap path as wave-controller.ts (matching dbPath +
-  // ontologyDir + exportDir).
+  // GraphKMStore bootstrap path as wave-controller.ts (same Dolt database,
+  // ontologyDir and exportDir).
   private adapter: KmCoreAdapter | null = null;
   private initializationPromise: Promise<void> | null = null;
   private isInitializing: boolean = false;
@@ -1852,17 +1852,14 @@ export class CoordinatorAgent {
 
       // Phase 42.2 Plan 04 — bootstrap the km-core adapter (replaces the
       // legacy GraphDatabaseAdapter). Mirrors the wave-controller.ts
-      // construction path at lines ~510-525 — same dbPath / ontologyDir /
-      // exportDir / domains, so both readers see the same canonical store.
+      // construction path (storage/km-store-host.ts) — same Dolt database /
+      // ontologyDir / exportDir, so both readers see the same canonical store.
       try {
-        // This addresses the canonical LevelDB, which is single-owner-rw (it
-        // used to address `.data/knowledge-graph-migrated/`, which exists
-        // nowhere, so runs "succeeded" into a void). A detached child cannot
-        // take the lock while obs-api holds it, so tools.ts hands
+        // obs-api is the knowledge graph's single writer, so tools.ts hands
         // batch-analysis / incremental-analysis / complete-analysis to obs-api
         // over HTTP, and obs-api passes its open store in as `kmStore` — see
         // run-coordinator-workflow.ts. Without one, a private store is opened,
-        // which still works wherever nothing else owns the lock.
+        // which is right wherever obs-api is not running.
         const acquired = await acquireKmStore({
           repositoryPath: this.repositoryPath,
           team: await this.tenant(),
@@ -5295,7 +5292,7 @@ ${workflow.steps.map(step => {
 Expected locations for generated files:
 - \`knowledge-management/insights/\` - Insight documents and markdown files
 - \`.data/knowledge-export/coding.json\` - Knowledge base export (git-tracked)
-- \`.data/knowledge-graph/\` - LevelDB persistent storage (not git-tracked)
+- Dolt database \`knowledge\` (coding-services dolt sql-server) - persistent storage (not git-tracked)
 - Generated PlantUML diagrams (.puml and .png files)
 
 **VERIFY**: Run \`git status\` to confirm which files were actually modified.

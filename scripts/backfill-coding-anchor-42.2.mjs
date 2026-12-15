@@ -13,8 +13,14 @@
  * swallowed it). SC#6 verifier reports 18 orphans on the cancelled
  * 2026-05-25 11:36 run alone.
  *
+ * STORE: the Dolt `knowledge` database (`--database=<name>` picks another;
+ * KM_DOLT_URL picks the server), exports in lib/paths graphExportsDir()
+ * (`--export-dir=<path>` picks another). A writer: run it only while obs-api
+ * is stopped, or route the change through obs-api, which is the graph's single
+ * writer.
+ *
  * Behaviour (mirrors Plan 02 augment-team-field-42.2.mjs):
- *   1. Open the km-core GraphKMStore at --source-dir with
+ *   1. Open the km-core GraphKMStore on --database with
  *      `includeSuperseded: true` so the migrated cohort is visible.
  *   2. Resolve the Coding Project entity (must exist; fail-loud if absent).
  *   3. Iterate every entity. For each entity that is:
@@ -32,7 +38,7 @@
  *   node scripts/backfill-coding-anchor-42.2.mjs --dry-run      # scan only
  *
  * Defaults:
- *   --source-dir   /Users/Q284340/Agentic/coding/.data/knowledge-graph
+ *   --database     knowledge
  *   --ontology-dir /Users/Q284340/Agentic/coding/.data/ontologies
  *
  * Output: stderr per-batch progress + final JSON summary.
@@ -41,10 +47,10 @@
  * @module scripts/backfill-coding-anchor-42.2
  */
 
-import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as process from 'node:process';
 import { GraphKMStore } from '@fwornle/km-core';
+import { dataPaths } from '../dist/data-paths.js';
 
 const PROJECT_ANCHOR_NAME = 'Coding';
 const PROJECT_ANCHOR_TYPE = 'Project';
@@ -54,7 +60,8 @@ const ERROR_BUDGET = 0.05;
 
 function parseArgs(argv) {
   const args = {
-    sourceDir: '/Users/Q284340/Agentic/coding/.data/knowledge-graph',
+    database: 'knowledge',
+    exportDir: null,
     ontologyDir: '/Users/Q284340/Agentic/coding/.data/ontologies',
     dryRun: false,
     help: false,
@@ -62,7 +69,8 @@ function parseArgs(argv) {
   for (const a of argv) {
     if (a === '--help' || a === '-h') args.help = true;
     else if (a === '--dry-run') args.dryRun = true;
-    else if (a.startsWith('--source-dir=')) args.sourceDir = a.slice('--source-dir='.length);
+    else if (a.startsWith('--database=')) args.database = a.slice('--database='.length);
+    else if (a.startsWith('--export-dir=')) args.exportDir = a.slice('--export-dir='.length);
     else if (a.startsWith('--ontology-dir=')) args.ontologyDir = a.slice('--ontology-dir='.length);
   }
   return args;
@@ -80,21 +88,20 @@ async function main() {
         'Phase 42.2 Plan 06 — Coding-anchor backfill',
         '',
         'Usage:',
-        '  node scripts/backfill-coding-anchor-42.2.mjs [--dry-run] [--source-dir=PATH] [--ontology-dir=PATH]',
+        '  node scripts/backfill-coding-anchor-42.2.mjs [--dry-run] [--database=NAME] [--export-dir=PATH] [--ontology-dir=PATH]',
       ].join('\n') + '\n',
     );
     process.exit(0);
   }
 
-  const dbPath = path.join(args.sourceDir, 'leveldb');
-  const exportDir = path.join(args.sourceDir, 'exports');
-  if (!fs.existsSync(dbPath)) {
-    diag(`FATAL: dbPath ${dbPath} does not exist`);
-    process.exit(2);
-  }
+  const DATA = await dataPaths();
+  const dolt = DATA.doltConnection(args.database);
+  const where = `${dolt.host}:${dolt.port}/${dolt.database}`;
+  const exportDir = args.exportDir ? path.resolve(args.exportDir) : DATA.graphExportsDir();
+  diag(`store: ${where} exportDir=${exportDir}`);
 
   const store = new GraphKMStore({
-    dbPath,
+    dolt,
     exportDir,
     ontologyDir: args.ontologyDir,
     ontologyStrict: false,
@@ -112,7 +119,7 @@ async function main() {
     }
   }
   if (!codingEntity) {
-    diag(`FATAL: Coding Project entity not found in store at ${args.sourceDir}`);
+    diag(`FATAL: Coding Project entity not found in store at ${where}`);
     await store.close();
     process.exit(3);
   }
@@ -197,7 +204,7 @@ async function main() {
 
   const errorRatio = inScopeCandidates > 0 ? errors / inScopeCandidates : 0;
   const result = {
-    sourceDir: args.sourceDir,
+    store: where,
     dryRun: args.dryRun,
     codingProjectId: codingEntity.id,
     scanned,

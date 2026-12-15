@@ -9,8 +9,9 @@
  * dynamic-import idiom `wave-controller.ts` already uses for `@fwornle/km-core`.
  *
  * WHY NOT JUST READ CODING_DATA_HOME AND JOIN PATHS HERE. Because then the
- * LAYOUT (`var/knowledge-graph/leveldb`, `kb/knowledge-graph/exports`, and which
- * side of the tracked/untracked line each falls on) would exist in two places.
+ * LAYOUT (`var/dolt`, `kb/knowledge-graph/exports`, and which side of the
+ * tracked/untracked line each falls on) and the Dolt connection (`KM_DOLT_URL`)
+ * would exist in two places.
  * The container is told its data ROOT via `CODING_DATA_HOME=/coding/data`, and
  * derives everything below it with the host's own code. One implementation.
  *
@@ -22,6 +23,15 @@
 
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+
+/** What `lib/paths` `doltConnection()` returns. */
+export interface DoltConnection {
+  host: string;
+  port: number;
+  user: string;
+  password?: string;
+  database: string;
+}
 
 /** The subset of lib/paths this package uses. */
 export interface DataPaths {
@@ -37,8 +47,14 @@ export interface DataPaths {
   observationExportDir(): string;
   /** Per-team JSON exports — TRACKED. */
   knowledgeExportDir(): string;
-  /** The live LevelDB — NOT tracked; a projection of graphExportsDir(). */
-  graphDbDir(): string;
+  /** The dolt sql-server's data dir (one subdirectory per database) — NOT tracked. */
+  doltDataDir(): string;
+  /**
+   * Connection options for one database of the knowledge store's dolt
+   * sql-server, as km-core's `DoltStoreOptions` expects them. The one reader
+   * of `KM_DOLT_URL`; km-core never reads the environment.
+   */
+  doltConnection(database: string): DoltConnection;
   /** Create the root and its three subtrees, plus the var/ .gitignore. */
   ensureDataHome(): string;
   explain(): Record<string, unknown>;
@@ -78,8 +94,9 @@ export function repositoryRoot(explicit?: string): string {
   if (explicit && explicit.trim() && explicit.trim() !== '.') return explicit;
   if (fromEnv && fromEnv.trim()) return fromEnv;
   try {
-    // dist/data-paths.js → dist → semantic-analysis → integrations → repo root
-    return fileURLToPath(new URL('../../../..', import.meta.url));
+    // From dist/data-paths.js: ../ = semantic-analysis, ../../ = integrations,
+    // ../../../ = the repo root.
+    return path.resolve(fileURLToPath(new URL('../../../', import.meta.url)));
   } catch {
     return '/coding';
   }
@@ -97,7 +114,7 @@ export async function dataPaths(repositoryPath?: string): Promise<DataPaths> {
   const href = pathToFileURL(path.join(root, 'lib', 'paths', 'index.mjs')).href;
   const mod = (await import(href)) as { default?: DataPaths } & Partial<DataPaths>;
   const impl = mod.default ?? (mod as DataPaths);
-  if (typeof impl.graphDbDir !== 'function') {
+  if (typeof impl.doltConnection !== 'function' || typeof impl.doltDataDir !== 'function') {
     throw new Error(
       `data-paths: ${href} did not export the expected helper — ` +
         'is lib/paths mounted into the container?',

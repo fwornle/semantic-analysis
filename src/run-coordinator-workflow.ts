@@ -4,15 +4,13 @@
  * two callers that need it.
  *
  * ── Why this module exists ─────────────────────────────────────────────────
- * Same reason as run-wave-analysis.ts, one step later. km-core's LevelDB is
- * single-owner-rw and obs-api holds it for the life of that process. Once
- * CoordinatorAgent was pointed at the canonical store (it used to address
- * `.data/knowledge-graph-migrated/`, which exists nowhere), a workflow-runner
- * child spawned by tools.ts could no longer open it — so these three workflows
- * go to obs-api over HTTP and run there on its open store.
+ * Same reason as run-wave-analysis.ts, one step later. obs-api is the
+ * knowledge graph's single writer for the life of its process, so a
+ * workflow-runner child spawned by tools.ts must not open a store of its own —
+ * these three workflows go to obs-api over HTTP and run there on its open store.
  *
  * obs-api calls this with its store; workflow-runner calls it without one
- * (a private store, which still works wherever nothing else holds the lock).
+ * (a private store — right wherever obs-api is not running).
  * Keeping both on one function is the point: a second copy is how the two
  * paths would drift apart again.
  */

@@ -54,7 +54,7 @@ export interface KmCoreAdapter {
    * Phase 42.2 Plan 04 — legacy compatibility surface.
    *
    * The legacy `GraphDatabaseAdapter` exposed `.initialize()` (which opened
-   * the LevelDB store) and `.initialized` (a boolean flag). km-core's
+   * the store) and `.initialized` (a boolean flag). km-core's
    * `GraphKMStore` opens the store at construction time, so `initialize`
    * is a no-op and `initialized` always returns true. The members are
    * retained for drop-in compatibility with the rewired consumer call sites
@@ -64,14 +64,10 @@ export interface KmCoreAdapter {
   readonly initialized: boolean;
 
   /**
-   * Close the underlying store. NOT a no-op, despite what this comment used to
-   * claim ("km-core 0.1.x does not expose close").
-   *
-   * `GraphKMStore.close()` exists, `persistOnClose` defaults to true, and it
-   * calls `persistGraph(graph.export())` — rewriting the WHOLE graph — and then
-   * closes the LevelDB handle. Calling it on a store you BORROWED from another
-   * component therefore persists the entire graph and drops that component's
-   * handle out from under it.
+   * Close the underlying store. NOT a no-op: `GraphKMStore.close()` flushes
+   * pending writes, commits them and closes the store's Dolt connection pool.
+   * Calling it on a store you BORROWED from another component therefore drops
+   * that component's connection out from under it.
    *
    * Do not call this directly. Go through `AcquiredStore.release()` in
    * `./km-store-host.ts`, which knows whether the store is owned or borrowed.
@@ -395,14 +391,12 @@ export function createKmCoreAdapter(opts: CreateKmCoreAdapterOptions): KmCoreAda
   // -------------------------------------------------------------------------
   // initialize / close / initialized — Phase 42.2 Plan 04 compat shims
   //
-  // The legacy GraphDatabaseAdapter exposed these for the LevelDB handle
+  // The legacy GraphDatabaseAdapter exposed these for its store handle
   // lifecycle. km-core's GraphKMStore opens the store at construction time, so
   // initialize is a no-op and initialized is always true.
   //
-  // close() is NOT a no-op — the previous version of this comment said it was,
-  // on the grounds that km-core 0.1.x did not expose close(). It does
-  // (GraphKMStore.close(), persistOnClose defaults to true), so this forwards a
-  // whole-graph persist plus a LevelDB handle close. See the interface doc.
+  // close() is NOT a no-op: it forwards to GraphKMStore.close(), which flushes,
+  // commits and closes the Dolt connection pool. See the interface doc.
   // -------------------------------------------------------------------------
 
   async function initialize(): Promise<void> {

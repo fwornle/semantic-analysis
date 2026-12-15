@@ -2,8 +2,10 @@
 /**
  * Knowledge-graph store SC verifier.
  *
- * Asserts the success criteria for the km-core canonical store at
- * .data/knowledge-graph/{leveldb,exports}/. SCs 1-5 came from Phase 42 (the
+ * Asserts the success criteria for the km-core canonical store: the Dolt
+ * `knowledge` database (`--database=<name>` picks another; KM_DOLT_URL picks
+ * the server), read through a read-only store — it never writes, so it is safe
+ * to run while obs-api is up. SCs 1-5 came from Phase 42 (the
  * km-core unification work); SC #6 was added in Phase 42.1 (project-anchor
  * parity) and scoped to entities with legacyId?.id !== 'unknown' so the
  * 802 pre-existing migrated entities are excluded.
@@ -48,6 +50,7 @@
 
 import { execSync } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
+import { dataPaths } from '../dist/data-paths.js';
 
 const args = Object.fromEntries(
   process.argv.slice(2).map((a) => {
@@ -59,7 +62,7 @@ const args = Object.fromEntries(
 const SINCE = args.since;
 const COLLECTION = args.collection || 'coding';
 const QDRANT_URL = args['qdrant-url'] || process.env.QDRANT_URL || 'http://localhost:6333';
-const DATA_DIR = args['data-dir'] || '/coding/.data/knowledge-graph-migrated/leveldb';
+const DATABASE = args.database || 'knowledge';
 const ONTOLOGY_DIR = args['ontology-dir'] || '/coding/.data/ontologies';
 const PROGRESS_FILE = args['progress-file'] || '/coding/.data/workflow-progress.json';
 const SKIP_SC3 = args['skip-sc3'] === 'true';
@@ -90,9 +93,12 @@ async function openStore() {
   // `iterate()` filter drops every entity. Construct without an explicit
   // `domains:` filter (we want every domain shard, not just `coding`).
   // `ontologyStrict: false` keeps registry-redefinition warnings non-fatal.
+  const DATA = await dataPaths();
+  const dolt = { ...DATA.doltConnection(DATABASE), readOnly: true };
+  diag(`store: ${dolt.host}:${dolt.port}/${dolt.database} (read-only)`);
   const store = new km.GraphKMStore({
-    dbPath: DATA_DIR,
-    exportDir: DATA_DIR.replace(/leveldb$/, 'exports'),
+    dolt,
+    exportDir: DATA.graphExportsDir(),
     ontologyDir: ONTOLOGY_DIR,
     ontologyStrict: false,
     debounceMs: 0,
@@ -340,8 +346,8 @@ async function checkSC5() {
 /**
  * SC#6 — Phase 42.1 project-anchor parity.
  *
- * Reads the graphology-serialized export at <DATA_DIR>/../exports/general.json
- * and asserts that every IN-PHASE entity has at least one incoming
+ * Reads the store's graph (graphology-serialized, the same shape as the JSON
+ * exports) and asserts that every IN-PHASE entity has at least one incoming
  * contains/parent-child edge.
  *
  * IN-PHASE means:
@@ -356,20 +362,14 @@ async function checkSC5() {
  *   edges: [{ key, source: <fromId>, target: <toId>,
  *             attributes: { type: 'contains', ... } }]
  */
-async function checkSC6() {
+async function checkSC6(store) {
   diag('SC#6: scanning IN-PHASE entities for missing project-anchor edges (entityType ∉ {Project,System} AND legacyId?.id !== "unknown" ⇒ ≥1 incoming contains/parent-child)');
   try {
-    const exportPath = DATA_DIR.replace(/leveldb$/, 'exports') + '/general.json';
-    if (!existsSync(exportPath)) {
-      results.sc6.status = 'fail';
-      results.sc6.detail = `exports/general.json missing — cannot read graph: ${exportPath}`;
-      return;
-    }
-    const exportJson = JSON.parse(readFileSync(exportPath, 'utf8'));
+    const exportJson = store.graph.export();
 
     if (!Array.isArray(exportJson.nodes) || !Array.isArray(exportJson.edges)) {
       results.sc6.status = 'fail';
-      results.sc6.detail = 'exports/general.json missing nodes[] or edges[] — graphology shape expected';
+      results.sc6.detail = 'store graph export missing nodes[] or edges[] — graphology shape expected';
       return;
     }
 
@@ -431,7 +431,7 @@ async function main() {
     checkSC3();
     checkSC4();
     await checkSC5();
-    await checkSC6();
+    await checkSC6(store);
   } finally {
     try {
       await store.close();

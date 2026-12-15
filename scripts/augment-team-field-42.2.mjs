@@ -10,8 +10,14 @@
  * cohort, breaking the multi-tenant attribution model that Phase 42.1's
  * `ensureProjectAnchor` assumes.
  *
+ * STORE: the Dolt `knowledge` database (`--database=<name>` picks another;
+ * KM_DOLT_URL picks the server), exports in lib/paths graphExportsDir()
+ * (`--export-dir=<path>` picks another). A writer: run it only while obs-api
+ * is stopped, or route the change through obs-api, which is the graph's single
+ * writer.
+ *
  * Behaviour (per forensics §3.4 recipe):
- *   1. Open the km-core GraphKMStore at `--source-dir` (canonical migrated dir).
+ *   1. Open the km-core GraphKMStore on `--database`.
  *   2. Iterate every entity via `store.iterate()`.
  *   3. For each entity where `legacyId?.system === 'B'` AND `metadata?.team`
  *      is missing/empty, stamp `metadata.team = 'coding'` via
@@ -28,10 +34,10 @@
  *   node scripts/augment-team-field-42.2.mjs                         # live, defaults
  *   node scripts/augment-team-field-42.2.mjs --dry-run               # scan only
  *   node scripts/augment-team-field-42.2.mjs --team=coding           # override team
- *   node scripts/augment-team-field-42.2.mjs --source-dir=<path>     # override store dir
+ *   node scripts/augment-team-field-42.2.mjs --database=<name>       # override database
  *
  * Defaults:
- *   --source-dir   /Users/Q284340/Agentic/coding/.data/knowledge-graph-migrated
+ *   --database     knowledge
  *   --ontology-dir /Users/Q284340/Agentic/coding/.data/ontologies
  *   --team         coding
  *
@@ -39,11 +45,7 @@
  *   stderr: per-batch progress + final JSON summary line.
  *   Exit 0 when errorRatio ≤ 0.05; non-zero otherwise.
  *
- * Run AFTER Wave 2 Plan 05 dir-swap, not before — the migrated dir becomes
- * canonical only post-swap. This script targets
- * `.data/knowledge-graph-migrated/` directly so it works pre-swap (Plan 02 is
- * Wave 1; Plan 05 dir-swap is Wave 2). Idempotency means re-running post-swap
- * against `.data/knowledge-graph/` is a no-op once team is stamped.
+ * Idempotent: re-running is a no-op once team is stamped.
  *
  * @module scripts/augment-team-field-42.2
  */
@@ -52,6 +54,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as process from 'node:process';
 import { GraphKMStore } from '@fwornle/km-core';
+import { dataPaths } from '../dist/data-paths.js';
 
 // ---------------------------------------------------------------------------
 // CLI flag parsing — pure process.argv walk, no new deps.
@@ -59,7 +62,8 @@ import { GraphKMStore } from '@fwornle/km-core';
 
 function parseArgs(argv) {
   const args = {
-    sourceDir: '/Users/Q284340/Agentic/coding/.data/knowledge-graph-migrated',
+    database: 'knowledge',
+    exportDir: null,
     ontologyDir: '/Users/Q284340/Agentic/coding/.data/ontologies',
     team: 'coding',
     dryRun: false,
@@ -68,7 +72,8 @@ function parseArgs(argv) {
   for (const a of argv) {
     if (a === '--help' || a === '-h') args.help = true;
     else if (a === '--dry-run') args.dryRun = true;
-    else if (a.startsWith('--source-dir=')) args.sourceDir = a.slice('--source-dir='.length);
+    else if (a.startsWith('--database=')) args.database = a.slice('--database='.length);
+    else if (a.startsWith('--export-dir=')) args.exportDir = a.slice('--export-dir='.length);
     else if (a.startsWith('--ontology-dir=')) args.ontologyDir = a.slice('--ontology-dir='.length);
     else if (a.startsWith('--team=')) args.team = a.slice('--team='.length);
   }
@@ -83,7 +88,8 @@ function printUsage() {
       'Backfill metadata.team on the 908 already-migrated B entities.',
       '',
       'Flags:',
-      '  --source-dir=<path>   km-core dataDir (default .data/knowledge-graph-migrated)',
+      '  --database=<name>     Dolt database to write (default knowledge; KM_DOLT_URL picks the server)',
+      '  --export-dir=<path>   JSON export dir (default lib/paths graphExportsDir())',
       '  --ontology-dir=<path> Ontology dir (default .data/ontologies) — MANDATORY per CLAUDE.md',
       '  --team=<id>           Team to stamp (default "coding")',
       '  --dry-run             Scan + report counts, no writes',
@@ -105,20 +111,16 @@ async function main() {
   }
 
   const startMs = Date.now();
-  const sourceDir = path.resolve(args.sourceDir);
   const ontologyDir = path.resolve(args.ontologyDir);
-  const dbPath = path.join(sourceDir, 'leveldb');
-  const exportDir = path.join(sourceDir, 'exports');
+  const DATA = await dataPaths();
+  const dolt = DATA.doltConnection(args.database);
+  const exportDir = args.exportDir ? path.resolve(args.exportDir) : DATA.graphExportsDir();
 
   process.stderr.write(
-    `[42.2-augment] start: sourceDir=${sourceDir} ontologyDir=${ontologyDir} team=${args.team} dryRun=${args.dryRun}\n`,
+    `[42.2-augment] start: store=${dolt.host}:${dolt.port}/${dolt.database} exportDir=${exportDir} ontologyDir=${ontologyDir} team=${args.team} dryRun=${args.dryRun}\n`,
   );
 
   // Pre-flight: required paths exist
-  if (!fs.existsSync(dbPath)) {
-    process.stderr.write(`[42.2-augment] FATAL: dbPath does not exist: ${dbPath}\n`);
-    process.exit(2);
-  }
   if (!fs.existsSync(ontologyDir)) {
     process.stderr.write(`[42.2-augment] FATAL: ontologyDir does not exist: ${ontologyDir}\n`);
     process.exit(2);
@@ -133,7 +135,7 @@ async function main() {
   // entity lives in general.json"). Default domain is 'general' per
   // GraphKMStore.d.ts:23. Include both to hydrate the full graph.
   const store = new GraphKMStore({
-    dbPath,
+    dolt,
     exportDir,
     ontologyDir,
     ontologyStrict: false,

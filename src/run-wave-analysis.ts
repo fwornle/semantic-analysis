@@ -3,9 +3,9 @@
  * callers that need it.
  *
  * ── Why this module exists ─────────────────────────────────────────────────
- * km-core's LevelDB is single-owner-rw. obs-api
- * (scripts/observations-api-server.mjs) opens it at startup and holds it for
- * the life of the process — that is the documented design, and the standalone
+ * obs-api (scripts/observations-api-server.mjs) is the knowledge graph's
+ * single writer: it opens the store at startup and keeps it for the life of
+ * the process — that is the documented design, and the standalone
  * LSL-resolver job was already retired in favour of running in-process there
  * for exactly this reason.
  *
@@ -19,8 +19,8 @@
  *
  * The fix is to run the workflow inside the owner. This module is the seam:
  * obs-api calls it with its own open store, and workflow-runner calls it
- * without one (unchanged behaviour — a private store, which still works
- * wherever nothing else holds the lock, such as a fresh checkout or CI).
+ * without one (a private store — right wherever obs-api is not running, such
+ * as a fresh checkout or CI).
  * Keeping both on one function is the point: a second copy is how the two
  * paths would drift apart again.
  */

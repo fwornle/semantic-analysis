@@ -8,8 +8,6 @@
 
 import express, { Router } from 'express';
 import type { Request, Response } from 'express';
-import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { createKmCoreRouter, GraphKMStore, type GraphKMStoreOptions } from "@fwornle/km-core";
@@ -60,21 +58,21 @@ app.use(express.json());
 // hitting /api/v1/* before the kmStore finishes opening get a typed error
 // instead of crashing.
 //
-// Restart command: snapshot/restore returns `restartRequired: true` per
-// CONTEXT S-2 (no in-process restart — SSE long-lived connections must not
-// be killed by snapshot restore). Operator restarts the container via the
-// documented `docker-compose restart coding-services` command.
+// Snapshots: the store is versioned (Dolt), so /snapshots/* are Dolt tags and
+// a restore moves the running store back in place — no restart, and the SSE
+// connections stay up.
 //
 // CLAUDE.md mandatory rule: km-core construction MUST pass `ontologyDir`,
 // otherwise default-class resolution throws
-// `opts.classes omitted but store has no ontology registry`. Paths follow
-// the canonical wave-controller convention (.data/knowledge-graph/{leveldb,
-// exports} + .data/ontologies inside the container at /coding/).
+// `opts.classes omitted but store has no ontology registry`.
 // ---------------------------------------------------------------------------
 const REPOSITORY_PATH = repositoryRoot();
 
-// The graph store lives under the DATA root, not the repo, derived from
-// lib/paths like obs-api's — except in a container (see KM_DB_PATH below).
+// The graph store is the `knowledge` database of the dolt sql-server in the
+// coding-services container, resolved through lib/paths like obs-api's. The
+// container and the host obs-api share that one database, and each reloads
+// its cached graph when the other writes (km-core checks the database hash
+// before reads). obs-api stays the knowledge graph's single writer.
 //
 // Top-level await is available here (module ESNext, target ES2022) and the store
 // has to exist before the routes below are built.
@@ -84,18 +82,17 @@ const REPOSITORY_PATH = repositoryRoot();
 const DATA = await dataPaths(REPOSITORY_PATH);
 DATA.ensureDataHome();
 
-// In a container the data home is the HOST's, bind-mounted, and obs-api has
-// that LevelDB open on the host. LevelDB's LOCK does not hold across the VM's
-// file share: on 2026-12-12 this server opened it while obs-api restarted,
-// rewrote CURRENT to its own manifest and deleted obs-api's, and the host's
-// later compactions left the graph pointing at tables that no longer existed
-// ("Corruption: missing files" on the next obs-api start). So in a container
-// this store keeps a LevelDB of its own and hydrates from the exports, which
-// is all it serves (obs-api is the KB's writer).
-const IN_CONTAINER = fs.existsSync('/.dockerenv') || fs.existsSync('/run/.containerenv');
-const KM_DB_PATH = IN_CONTAINER ? path.join(os.tmpdir(), 'sse-server-graph', 'leveldb') : DATA.graphDbDir();
+const KM_DOLT = DATA.doltConnection('knowledge');
+const KM_DOLT_WHERE = `${KM_DOLT.host}:${KM_DOLT.port}/${KM_DOLT.database}`;
+
+// An error text with any `mysql://user:password@` credential masked.
+function redactDoltPassword(text: string): string {
+  const masked = text.replace(/(mysql:\/\/[^:/@\s]*:)[^@\s]*@/g, '$1***@');
+  return KM_DOLT.password ? masked.split(KM_DOLT.password).join('***') : masked;
+}
+
 const kmStore = new GraphKMStore({
-  dbPath: KM_DB_PATH,
+  dolt: KM_DOLT,
   exportDir: DATA.graphExportsDir(),
   // T4: read every project's export (coding lib/kb/layout.mjs, 'local' mode).
   layout: (await localKbLayout(REPOSITORY_PATH)) as GraphKMStoreOptions['layout'],
@@ -120,7 +117,7 @@ const kmStore = new GraphKMStore({
 let kmStoreReady = false;
 
 // Tell the tool handlers that THIS process owns the store, so they borrow it
-// instead of opening a second LevelDB handle on the same directory.
+// instead of opening a second store (a second cached graph) on the same database.
 //
 // `handleToolCall` is imported from ./tools.js and is reachable from
 // POST /tool/:name the instant Express starts listening, so this is registered
@@ -136,7 +133,7 @@ const kmRouter = Router();
 kmRouter.use((_req: Request, res: Response, next: express.NextFunction) => {
   // 44-RESEARCH Open Q5 + Pitfall 4: gate behind store-open + presence of
   // the in-memory graph. `kmStore.graph` is the durable indicator that
-  // `open()` has finished hydrating from LevelDB/JSON; combined with the
+  // `open()` has finished hydrating from Dolt; combined with the
   // local `kmStoreReady` flag flipped after `await kmStore.open()`.
   if (!kmStoreReady || !(kmStore as unknown as { graph?: unknown }).graph) {
     res.status(503).json({ error: 'Knowledge graph store not ready' });
@@ -151,8 +148,6 @@ kmRouter.use((_req: Request, res: Response, next: express.NextFunction) => {
 // satisfies the framework-agnostic Router contract.
 createKmCoreRouter(kmStore, kmRouter as unknown as Parameters<typeof createKmCoreRouter>[1], {
   ontologyRegistry: kmStore.ontology,
-  snapshotDir: DATA.graphExportsDir(),
-  restartCommand: 'docker-compose restart coding-services',
 });
 app.use('/api/v1', kmRouter);
 // JSON 404 fallback for unmatched /api/v1/* paths. Without this, an unknown
@@ -364,18 +359,39 @@ app.post('/messages', async (req: Request, res: Response) => {
 // Start server -- km-core store opens FIRST so the /api/v1 mount is
 // usable as soon as `listen` accepts connections. Per CLAUDE.md mandatory
 // rule: `ontologyDir` is required (set above) and `open()` hydrates the
-// in-memory graph from LevelDB (or JSON fallback per Phase 37 D-22).
-(async () => {
+// in-memory graph from the Dolt `knowledge` database.
+//
+// supervisord starts the `dolt` program before this one but does not wait
+// for it to accept connections, so a failed open is retried in the
+// background. Until it succeeds, SSE is served and the 503 gate keeps
+// /api/v1/* (and the tool handlers) safe.
+const KM_OPEN_RETRY_MS = 15_000;
+async function openKmStore(): Promise<boolean> {
   try {
     await kmStore.open();
     kmStoreReady = true;
-    log('[sse-server] km-core GraphKMStore opened (REST /api/v1 ready)', 'info');
+    log(`[sse-server] km-core GraphKMStore opened on ${KM_DOLT_WHERE} (REST /api/v1 ready)`, 'info');
+    return true;
   } catch (err) {
-    const errorMsg = err instanceof Error ? err.message : String(err);
-    log(`[sse-server] km-core GraphKMStore open failed: ${errorMsg}`, 'error');
-    // Continue serving SSE even if km-core fails -- the 503 gate keeps
-    // /api/v1/* requests safe until an operator fixes the underlying issue.
+    const errorMsg = redactDoltPassword(err instanceof Error ? err.message : String(err));
+    log(
+      `[sse-server] km-core GraphKMStore open failed (${KM_DOLT_WHERE}): ${errorMsg}; ` +
+        `retrying in ${KM_OPEN_RETRY_MS / 1000}s. Check: docker exec coding-services supervisorctl status dolt`,
+      'error',
+    );
+    return false;
   }
+}
+function retryKmStoreOpen(): void {
+  setTimeout(() => {
+    void openKmStore().then((ok) => {
+      if (!ok) retryKmStoreOpen();
+    });
+  }, KM_OPEN_RETRY_MS).unref();
+}
+
+(async () => {
+  if (!(await openKmStore())) retryKmStoreOpen();
 
   app.listen(PORT, () => {
     log(`Semantic Analysis SSE Server listening on port ${PORT}`, 'info');

@@ -11,20 +11,18 @@
  *
  * Repointing them is not enough on its own, for two reasons.
  *
- * 1. LevelDB IS SINGLE-OWNER-RW. `sse-server.ts:16` imports `handleToolCall`
- *    from `tools.js`, so those handlers run INSIDE the process that already
- *    holds the store open. A second `new GraphKMStore` on the same directory
- *    means two in-memory graphs over one database, each of which rewrites the
- *    whole graph when it closes. On the host, obs-api (port 12436) is the single
- *    owner for the life of that process.
+ * 1. WRITERS ARE SINGLE-OWNER. `sse-server.ts` imports `handleToolCall` from
+ *    `tools.js`, so those handlers run INSIDE the process that already holds the
+ *    store open. A second `new GraphKMStore` on the same Dolt database means a
+ *    second in-memory graph over it, writing behind the first one's cache. On
+ *    the host, obs-api (port 12436) is the knowledge graph's single writer for
+ *    the life of that process.
  *
- * 2. `close()` IS NOT A NO-OP. `km-core-adapter.ts` used to say it was. It is
- *    not: `GraphKMStore.close()` exists, `persistOnClose` defaults to true, and
- *    it calls `persistGraph(graph.export())` and then closes the LevelDB handle.
- *    `handleCreateUkbEntity` already had `finally { await adapter.close() }`.
- *    Hand it a BORROWED store and every call would rewrite the entire graph and
- *    close sse-server's handle out from under it — while review reads the call as
- *    harmless, because the comment said so.
+ * 2. `close()` IS NOT A NO-OP. It flushes pending writes, commits them and
+ *    closes the store's connection pool. `handleCreateUkbEntity` has
+ *    `finally { await adapter.close() }`. Hand it a BORROWED store and every
+ *    call would close sse-server's pool out from under it — while review reads
+ *    the call as harmless.
  *
  * So ownership is explicit here, and `release()` is the only sanctioned route to
  * `adapter.close()`. `tests/scope/phantom-store.test.mjs` enforces that.
@@ -65,7 +63,7 @@ export class KmStoreNotReadyError extends Error {
     super(
       'the knowledge graph is still being opened by this process — retry in a ' +
         'moment. (Not falling back to a private store: that would be a second ' +
-        'LevelDB handle on the same directory.)',
+        'writer with its own cached graph on the same database.)',
     );
     this.name = 'KmStoreNotReadyError';
   }
@@ -117,12 +115,13 @@ export async function acquireKmStore(opts: AcquireOptions): Promise<AcquiredStor
   const root = repositoryRoot(opts.repositoryPath);
   const DATA = await dataPaths(root);
   DATA.ensureDataHome();
-  const dbPath = DATA.graphDbDir();
+  const dolt = DATA.doltConnection('knowledge');
+  const where = `${dolt.host}:${dolt.port}/${dolt.database}`;
 
   const km = await import('@fwornle/km-core');
   const layout = (await localKbLayout(root)) as import('@fwornle/km-core').GraphKMStoreOptions['layout'];
   const store = new km.GraphKMStore({
-    dbPath,
+    dolt,
     exportDir: DATA.graphExportsDir(),
     layout,
     // The curated dir obs-api opens, so a standalone run and an in-process run
@@ -141,12 +140,16 @@ export async function acquireKmStore(opts: AcquireOptions): Promise<AcquiredStor
   } catch (e) {
     // Name the real cause. The generic "Database failed to open" is what made
     // the equivalent wave-analysis bug take three months to find.
-    const msg = e instanceof Error ? e.message : String(e);
+    // The connection's password never goes into the message.
+    let msg = e instanceof Error ? e.message : String(e);
+    msg = msg.replace(/(mysql:\/\/[^:/@\s]*:)[^@\s]*@/g, '$1***@');
+    if (dolt.password) msg = msg.split(dolt.password).join('***');
     throw new Error(
-      `cannot open the knowledge graph at ${dbPath}: ${msg}\n` +
-        'km-core LevelDB is single-owner-rw. On the host that owner is obs-api ' +
-        '(port 12436). Either run inside it, or restart it:\n' +
-        '  launchctl kickstart -k gui/$(id -u)/com.coding.obs-api',
+      `cannot open the knowledge graph at ${where}: ${msg}\n` +
+        'The knowledge graph is the `knowledge` database of the dolt sql-server ' +
+        'that supervisord runs in the coding-services container (program `dolt`). ' +
+        'Check that it is RUNNING:\n' +
+        '  docker exec coding-services supervisorctl status dolt',
     );
   }
 

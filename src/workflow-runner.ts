@@ -242,10 +242,10 @@ async function main(): Promise<void> {
   //
   // Both runs live in their own modules (run-wave-analysis.ts,
   // run-coordinator-workflow.ts) because obs-api runs the same workflows
-  // in-process: km-core's LevelDB is single-owner, so a run spawned out here
-  // cannot open it while obs-api holds the lock. This path keeps working
-  // wherever nothing else owns the store — it just passes no kmStore, so a
-  // private store is opened exactly as before.
+  // in-process: obs-api is the knowledge graph's single writer, so a run
+  // spawned out here must not open a second store while obs-api runs. This
+  // path is for when nothing else owns the store — it passes no kmStore, so a
+  // private store is opened.
   if (workflowName === 'wave-analysis') {
     const { runWaveAnalysis } = await import('./run-wave-analysis.js');
 

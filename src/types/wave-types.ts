@@ -146,18 +146,16 @@ export interface WaveControllerConfig {
   /**
    * An already-open km-core GraphKMStore owned by the CALLER.
    *
-   * km-core's LevelDB is single-owner-rw: obs-api
-   * (scripts/observations-api-server.mjs) holds the lock on
-   * .data/knowledge-graph/leveldb for the life of the process, and every other
-   * consumer is expected to reach the store through it. A WaveController
-   * running in its own process therefore cannot open the DB at all — it fails
-   * at bootstrap with "Database failed to open", which is what silently killed
-   * every wave-analysis run after the Plan 44-12 cutover (2026-06-04).
+   * obs-api (scripts/observations-api-server.mjs) is the knowledge graph's
+   * single writer for the life of its process, and every other consumer is
+   * expected to reach the store through it. A WaveController running in its
+   * own process would open a second store on the same Dolt database — a
+   * second writer with its own cached graph.
    *
    * Pass the owner's store to run in-process instead. When set, WaveController
    * uses it as-is and never opens or closes it — the owner's lifecycle wins.
-   * When unset the old behaviour stands: construct and open a private store,
-   * which still works wherever nothing else holds the lock.
+   * When unset, construct and open a private store — right wherever obs-api
+   * is not running (a fresh checkout, CI).
    */
   kmStore?: KmStoreHandle;
 }
