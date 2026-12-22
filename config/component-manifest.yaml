@@ -2,91 +2,100 @@
 # Read by: Phase 5 migration script, Phase 6 HierarchyClassifier
 # Loaded via: yaml package parse(), same pattern as workflow-loader.ts
 # Location: bind-mounted read-only into Docker -- no rebuild needed to iterate
+#
+# L1 components ARE the areas of coding's subsystem tree (config/kb-tree/coding.yaml
+# in coding), one Component per area, named in PascalCase (areaEntityName in
+# lib/kb/relation-vocabulary.mjs). Generated from that tree on 2026-12-22; the
+# eight earlier components are listed as aliases of the area they folded into.
+# Keep the two in step: an area added to the tree is a component added here.
 
-version: "1.0"
-
+version: '2.0'
 project:
   name: Coding
   level: 0
-  description: "Root node of the coding project knowledge hierarchy, encompassing all development infrastructure knowledge"
-
+  description: Root node of the coding project knowledge hierarchy, encompassing all development infrastructure knowledge
 components:
-  - name: LiveLoggingSystem
+  - name: SessionCapture
     level: 1
-    description: "Live session logging infrastructure capturing Claude Code conversations. Handles session windowing, file routing, classification layers, and transcript capture."
+    description: >-
+      Session capture: Enhanced Transcript Monitor (ETM); Live Session Logs (LSL) storage and redirect; Session continuity (/sl) and
+      handoff.
     aliases:
+      - Session capture
+      - Trajectory
+      - LiveLoggingSystem
       - LSL
       - live-logging
       - session-logging
       - SpecStory
     keywords:
-      - session
-      - logging
+      - enhanced
       - transcript
-      - LSL
+      - monitor
+      - etm
+      - live
+      - session
+      - logs
+      - lsl
+      - storage
+      - redirect
+      - continuity
+      - handoff
+      - session-continuity
+      - logging
       - classification
       - windowing
       - specstory
     children: []
-
-  - name: LLMAbstraction
+  - name: KnowledgePipeline
     level: 1
-    description: "Abstraction layer over LLM providers (Anthropic, OpenAI, Groq) enabling provider-agnostic model calls, tier-based routing, and mock mode for testing."
+    description: >-
+      Knowledge pipeline: ObservationWriter (capture, dedup, redaction, attribution); Consolidation (digests, insight synthesis, roll-up);
+      obs-api (Observations API server); km-core package and releases; Entity resolution and embeddings; km-core store and Dolt persistence;
+      Retrieval and knowledge injection; Curation, trust and changesets; KB sharing and sync (per-repo .coding/kb); Structural anchors and
+      graph hygiene; Ontology and intent spine; KB evaluation and gap analysis.
     aliases:
-      - llm-cli
-      - llm-proxy
-      - model-abstraction
-      - DMR
-    keywords:
-      - LLM
-      - provider
-      - anthropic
-      - openai
-      - groq
-      - tier
-      - model
-      - dmr
-    children: []
-
-  - name: DockerizedServices
-    level: 1
-    description: "Docker containerization layer for all coding services including semantic analysis MCP, constraint monitor, graphify, and supporting databases."
-    aliases:
-      - docker
-      - containers
-      - coding-services
-    keywords:
-      - docker
-      - container
-      - compose
-      - service
-      - deployment
-      - graphify
-      - redis
-    children: []
-
-  - name: KnowledgeManagement
-    level: 1
-    description: "Knowledge graph storage, query, and lifecycle management including the VKB server, graph database, entity persistence, and knowledge decay tracking."
-    aliases:
+      - Knowledge pipeline
+      - KnowledgeManagement
       - knowledge-graph
       - KG
       - VKB
       - UKB
     keywords:
-      - knowledge
-      - graph
+      - observationwriter
+      - capture
+      - dedup
+      - redaction
+      - attribution
+      - observation-writer
+      - consolidation
+      - digests
+      - insight
+      - synthesis
+      - roll
+      - obs
+      - api
+      - observations
+      - server
+      - obs-api
+      - core
+      - package
+      - releases
+      - km-core-release
       - entity
-      - VKB
-      - UKB
-      - LevelDB
-      - Graphology
+      - resolution
+      - embeddings
+      - entity-resolution
+      - store
+      - dolt
       - persistence
-      - decay
+      - km-core-store
+      - retrieval
+      - knowledge
     children:
       - name: ManualLearning
         level: 2
-        description: "Knowledge created or curated by humans: manually authored entities, direct edits, and hand-crafted observations."
+        description: 'Knowledge created or curated by humans: manually authored entities, direct edits, and hand-crafted observations.'
         aliases:
           - manual
           - human-authored
@@ -96,10 +105,9 @@ components:
           - authored
           - curated
           - hand-crafted
-
       - name: OnlineLearning
         level: 2
-        description: "Knowledge extracted automatically by the batch analysis pipeline from git history, LSL sessions, and code analysis."
+        description: Knowledge extracted automatically by the batch analysis pipeline from git history, LSL sessions, and code analysis.
         aliases:
           - automated
           - pipeline-extracted
@@ -111,51 +119,22 @@ components:
           - extracted
           - analysis
           - online
-
-  - name: CodingPatterns
+  - name: SemanticAnalysisUKB
     level: 1
-    description: "General programming wisdom, design patterns, best practices, and coding conventions applicable across the project. Catch-all for entities not fitting other components."
+    description: 'Semantic analysis (UKB): UKB wave-analysis workflow.'
     aliases:
-      - patterns
-      - best-practices
-      - conventions
-    keywords:
-      - pattern
-      - convention
-      - practice
-      - design
-      - approach
-      - idiom
-      - anti-pattern
-    children: []
-
-  - name: ConstraintSystem
-    level: 1
-    description: "Constraint monitoring and enforcement system that validates code actions and file operations against configured rules during Claude Code sessions."
-    aliases:
-      - constraints
-      - constraint-monitor
-      - enforcement
-    keywords:
-      - constraint
-      - rule
-      - validation
-      - enforcement
-      - hook
-      - violation
-    children: []
-
-  - name: SemanticAnalysis
-    level: 1
-    description: "Multi-agent semantic analysis pipeline (batch-analysis workflow) that processes git history and LSL sessions to extract and persist structured knowledge entities."
-    aliases:
+      - Semantic analysis (UKB)
+      - SemanticAnalysis
       - semantic-analysis
       - MCP
       - pipeline
       - batch-analysis
     keywords:
-      - semantic
+      - ukb
+      - wave
       - analysis
+      - workflow
+      - semantic
       - agent
       - pipeline
       - batch
@@ -165,7 +144,7 @@ components:
     children:
       - name: Pipeline
         level: 2
-        description: "The batch processing pipeline agents: coordinator, observation generation, KG operators, deduplication, and persistence."
+        description: 'The batch processing pipeline agents: coordinator, observation generation, KG operators, deduplication, and persistence.'
         aliases:
           - coordinator
           - batch-pipeline
@@ -176,10 +155,9 @@ components:
           - KG
           - pipeline
           - dedup
-
       - name: Ontology
         level: 2
-        description: "The ontology classification system: upper/lower ontology definitions, entity type resolution, and validation."
+        description: 'The ontology classification system: upper/lower ontology definitions, entity type resolution, and validation.'
         aliases:
           - ontology-classification
           - entity-types
@@ -190,10 +168,9 @@ components:
           - validation
           - upper
           - lower
-
       - name: Insights
         level: 2
-        description: "Insight generation, pattern catalog extraction, and knowledge report authoring."
+        description: Insight generation, pattern catalog extraction, and knowledge report authoring.
         aliases:
           - insight-generation
           - patterns
@@ -205,3 +182,304 @@ components:
           - generation
           - catalog
           - PlantUML
+  - name: Viewers
+    level: 1
+    description: >-
+      Viewers: Viewer panels (changes, history, quality, details); Viewer canvas, hierarchy and filters; Unified viewer (VKB/VOKB)
+      architecture and data contract.
+    aliases:
+      - Viewers
+    keywords:
+      - viewer
+      - panels
+      - changes
+      - history
+      - quality
+      - details
+      - viewer-panels
+      - canvas
+      - hierarchy
+      - filters
+      - viewer-canvas
+      - unified
+      - vkb
+      - vokb
+      - architecture
+      - data
+      - contract
+    children: []
+  - name: CodeGraph
+    level: 1
+    description: 'Code graph: Code graph (graphify) and MCP backend.'
+    aliases:
+      - Code graph
+    keywords:
+      - code
+      - graph
+      - graphify
+      - mcp
+      - backend
+      - codegraph
+    children: []
+  - name: Guardrails
+    level: 1
+    description: >-
+      Guardrails: Constraint monitor (rules engine and service); Host guard and approvals; Agent box (sealed container sandbox); Red-team
+      harness; Secret and sensitive-data hygiene.
+    aliases:
+      - Guardrails
+      - ConstraintSystem
+      - constraints
+      - constraint-monitor
+      - enforcement
+    keywords:
+      - constraint
+      - monitor
+      - rules
+      - engine
+      - service
+      - constraint-monitor
+      - host
+      - guard
+      - approvals
+      - host-guard
+      - agent
+      - box
+      - sealed
+      - container
+      - sandbox
+      - agent-box
+      - red
+      - team
+      - harness
+      - red-team
+      - secret
+      - sensitive
+      - data
+      - hygiene
+      - secret-hygiene
+      - rule
+      - validation
+      - enforcement
+      - hook
+      - violation
+    children: []
+  - name: Glass
+    level: 1
+    description: >-
+      Glass: Glass overlay and extraction; Glass daemon, offload and relays; Glass UI; Glass update and version checks; Glass release and
+      publishing; Glass docs and decks.
+    aliases:
+      - Glass
+    keywords:
+      - glass
+      - overlay
+      - extraction
+      - glass-architecture
+      - daemon
+      - offload
+      - relays
+      - glass-daemon
+      - glass-ui
+      - update
+      - version
+      - checks
+      - glass-update
+      - release
+      - publishing
+      - glass-release
+      - docs
+      - decks
+      - glass-docs
+    children: []
+  - name: AgentsAndLaunch
+    level: 1
+    description: >-
+      Agents and launch: coding launcher and CLI; Agent adapters (claude, copilot, opencode, pi); Job classes (taxonomy, measurement, class
+      floor).
+    aliases:
+      - Agents and launch
+    keywords:
+      - coding
+      - launcher
+      - cli
+      - agent
+      - adapters
+      - claude
+      - copilot
+      - opencode
+      - agent-adapters
+      - job
+      - classes
+      - taxonomy
+      - measurement
+      - class
+      - floor
+      - job-classes
+    children: []
+  - name: LLMProxyAndCost
+    level: 1
+    description: >-
+      LLM proxy and cost: Offload to local and cluster models; LLM proxy service lifecycle; LLM routing (tiers, per-process routes, models);
+      Token usage accounting; Cost model, pricing and billing; Corporate network, VPN and egress.
+    aliases:
+      - LLM proxy and cost
+      - LLMAbstraction
+      - llm-cli
+      - llm-proxy
+      - model-abstraction
+      - DMR
+    keywords:
+      - offload
+      - local
+      - cluster
+      - models
+      - llm-offload
+      - llm
+      - proxy
+      - service
+      - lifecycle
+      - llm-proxy-service
+      - routing
+      - tiers
+      - per
+      - process
+      - routes
+      - llm-routing
+      - token
+      - usage
+      - accounting
+      - token-usage
+      - cost
+      - model
+      - pricing
+      - billing
+      - cost-model
+      - corporate
+      - network
+      - vpn
+      - egress
+      - provider
+    children: []
+  - name: HealthAndUI
+    level: 1
+    description: 'Health and UI: Health coordinator and self-healing; System health dashboard; Status line and tmux integration.'
+    aliases:
+      - Health and UI
+    keywords:
+      - health
+      - coordinator
+      - self
+      - healing
+      - health-coordinator
+      - system
+      - dashboard
+      - status
+      - line
+      - tmux
+      - integration
+      - statusline
+    children: []
+  - name: Runtime
+    level: 1
+    description: 'Runtime: coding-services container; Feature modularity; Teams, per-repo tenancy and scope; On-prem cluster integration.'
+    aliases:
+      - Runtime
+      - DockerizedServices
+      - docker
+      - containers
+      - coding-services
+    keywords:
+      - coding
+      - services
+      - container
+      - coding-services
+      - feature
+      - modularity
+      - features
+      - teams
+      - per
+      - repo
+      - tenancy
+      - scope
+      - teams-tenancy
+      - prem
+      - cluster
+      - integration
+      - docker
+      - compose
+      - service
+      - deployment
+      - graphify
+      - redis
+    children: []
+  - name: Performance
+    level: 1
+    description: 'Performance: kgbench benchmark; Experiments and model trials.'
+    aliases:
+      - Performance
+    keywords:
+      - kgbench
+      - benchmark
+      - experiments
+      - model
+      - trials
+    children: []
+  - name: Delivery
+    level: 1
+    description: 'Delivery: Installer and platforms; coding release process; CI and test suites.'
+    aliases:
+      - Delivery
+    keywords:
+      - installer
+      - platforms
+      - coding
+      - release
+      - process
+      - test
+      - suites
+      - ci
+    children: []
+  - name: DocsAndWaysOfWorking
+    level: 1
+    description: >-
+      Docs and ways of working: Documentation site and style; Git and multi-repo workflow; GSD planning workflow; Browser automation
+      (gsd-browser); OKM / OKB and Confluence integration; Agent working conventions.
+    aliases:
+      - Docs and ways of working
+      - CodingPatterns
+      - patterns
+      - best-practices
+      - conventions
+    keywords:
+      - documentation
+      - site
+      - style
+      - docs
+      - git
+      - multi
+      - repo
+      - workflow
+      - git-workflow
+      - gsd
+      - planning
+      - browser
+      - automation
+      - browser-automation
+      - okm
+      - okb
+      - confluence
+      - integration
+      - external-knowledge
+      - agent
+      - working
+      - conventions
+      - agent-conventions
+      - pattern
+      - convention
+      - practice
+      - design
+      - approach
+      - idiom
+      - anti-pattern
+    children: []

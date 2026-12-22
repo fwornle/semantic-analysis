@@ -118,10 +118,10 @@ describe('wave 4 persists insights as graph entities', () => {
     assert.match(block, /subsystem: 'wave-analysis'/);
   });
 
-  test('anchors it with has_insight so it cannot land as an orphan', () => {
-    assert.match(controller, /'has_insight'/);
-    const idx = controller.indexOf("'has_insight'");
-    assert.match(controller.slice(idx, idx + 500), /\{ from: entity\.type, to: 'Insight' \}/);
+  test('homes it with an about edge (insight -> entity) so it cannot land as an orphan', () => {
+    assert.match(controller, /'about'/);
+    const idx = controller.indexOf("'about'");
+    assert.match(controller.slice(idx - 200, idx + 500), /\{ from: 'Insight', to: entity\.type \}/);
   });
 
   test('the Insight node is NOT named after its source entity', () => {

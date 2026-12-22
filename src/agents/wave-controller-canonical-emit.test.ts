@@ -484,14 +484,14 @@ async function runAnchorPassShim(
   // target flagged as anchored, so the repair pass never ran for it.
   const alreadyAnchored = new Set<string>(
     relationships
-      .filter((r) => (r.type === 'contains' || r.type === 'parent-child') && r.stored !== false)
+      .filter((r) => r.type === 'contains' && r.stored !== false)
       .map((r) => r.to),
   );
   for (const e of entities) {
     if (alreadyAnchored.has(e.name)) continue;
     try {
       const inRels = await adapter.queryIncomingRelations(e.name);
-      if (inRels.some((r) => r.type === 'contains' || r.type === 'parent-child')) {
+      if (inRels.some((r) => r.type === 'contains')) {
         alreadyAnchored.add(e.name);
       }
     } catch {

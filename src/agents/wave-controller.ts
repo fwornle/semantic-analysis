@@ -2551,7 +2551,7 @@ export class WaveController {
     for (const rel of relationships) {
       if (!this.persistedEntityNames.has(rel.from) || !this.persistedEntityNames.has(rel.to)) {
         relationshipsSkipped += 1;
-        if (rel.type === 'contains' || rel.type === 'parent-child') {
+        if (rel.type === 'contains') {
           // Leave a trace: this is the edge the anchor pass will have to
           // synthesize, and its absence used to be silent.
           log(
@@ -2570,7 +2570,7 @@ export class WaveController {
           { from: runTypeOf.get(rel.from), to: runTypeOf.get(rel.to) },
         );
         relationshipsStored += 1;
-        if (rel.type === 'contains' || rel.type === 'parent-child') {
+        if (rel.type === 'contains') {
           if (!anchoredByStoredEdge.has(rel.to)) anchoredByStoredEdge.set(rel.to, new Set());
           anchoredByStoredEdge.get(rel.to)!.add(rel.from);
         }
@@ -2594,7 +2594,7 @@ export class WaveController {
     //
     // Runs LAST so it can read the just-stored entities AND the just-stored
     // relations. Two-layer idempotency check:
-    //   (a) in-wave Set of edges just stored (rel.to via 'contains'/'parent-child')
+    //   (a) in-wave Set of edges just stored (rel.to via 'contains')
     //   (b) km-core store query for existing incoming edges (second-run case)
     // Layer (c) — km-core's addRelation is upsert-by-(from,to,type) — gives a
     // third defense at the storage layer.
@@ -2647,7 +2647,7 @@ export class WaveController {
         // left in the graph with no edges at all. Every batch that run logged
         // `added=0 skipped=N` — the pass did nothing, and looked like it had.
         const inRels = await this.kmCoreAdapter.queryIncomingRelations(e.name, e.entityType);
-        const structural = inRels.filter((r) => r.type === 'contains' || r.type === 'parent-child');
+        const structural = inRels.filter((r) => r.type === 'contains');
         const declared = declaredParentOf(e);
         const parentId = declared ? await parentIdOf(declared) : null;
         if (parentId ? structural.some((r) => String(r.from) === parentId) : structural.length > 0) {
@@ -3212,14 +3212,16 @@ export class WaveController {
                   { team: this.team },
                 );
 
+                // The insight's home is the entity it documents: one `about`
+                // edge, artifact -> home (the KB's relation vocabulary).
                 await this.kmCoreAdapter.storeRelationship(
-                  entity.name,
                   insightName,
-                  'has_insight',
+                  entity.name,
+                  'about',
                   { source: 'wave-analysis', team: this.team, confidence: 1.0 },
                   // Bind both ends by type: `entity.name` may be duplicated in
                   // the graph, and the edge has to reach the node we just wrote.
-                  { from: entity.type, to: 'Insight' },
+                  { from: 'Insight', to: entity.type },
                 );
                 insightEntitiesStored += 1;
               }
