@@ -400,13 +400,12 @@ NAMING RULES:
         entityType: 'Unclassified',  // Will be classified by ontology-classification-agent
         significance: this.calculateSignificance(decision.impact, decision.files.length),
         observations,
-        // HIERARCHICAL STRUCTURE: Topics link to Projects only
-        // CollectiveKnowledge -> includes -> Projects (handled by GraphDatabaseService)
+        // HIERARCHICAL STRUCTURE: the Project contains the topic.
         relationships: [
           {
-            from: entityName,
-            to: 'Coding',
-            relationType: 'implemented in'
+            from: 'Coding',
+            to: entityName,
+            relationType: 'contains'
           }
         ],
         metadata: {
@@ -757,12 +756,12 @@ NAMING RULES:
         entityType: 'Unclassified',  // Will be classified by ontology-classification-agent
         significance: this.calculateSignificanceFromDifficulty(pair.problem.difficulty),
         observations,
-        // HIERARCHICAL STRUCTURE: Topics link to Projects only
+        // HIERARCHICAL STRUCTURE: the Project contains the topic.
         relationships: [
           {
-            from: entityName,
-            to: 'Coding',
-            relationType: 'implemented in'
+            from: 'Coding',
+            to: entityName,
+            relationType: 'contains'
           }
         ],
         metadata: {
@@ -1389,14 +1388,13 @@ Respond with JSON (no markdown fences):
         significance: 7, // Default high significance for semantic insights
         observations,
         tags: ['semantic', 'insight', 'analysis', 'cross-source'],
+        // Who generated it is provenance (metadata.created_by), not an edge;
+        // the Project contains it, like every other topic this agent writes.
         relationships: [
           {
-            from: entityName,
-            to: 'SemanticAnalysis',
-            relationType: 'derivedFrom',
-            type: 'derivedFrom',
-            target: 'SemanticAnalysis',
-            description: 'Generated through semantic analysis of multiple data sources'
+            from: 'Coding',
+            to: entityName,
+            relationType: 'contains'
           }
         ],
         metadata: {

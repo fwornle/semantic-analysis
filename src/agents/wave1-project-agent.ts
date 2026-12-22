@@ -596,13 +596,14 @@ IMPORTANT: Return ONLY the JSON object, no markdown code blocks or surrounding t
   }
 
   /**
-   * Build parent-child relationship edges from L0 to each L1.
+   * Build `contains` edges from L0 to each L1 (structure, per the KB's
+   * relation vocabulary — lib/kb/relation-vocabulary.mjs in coding).
    */
   private buildRelationships(projectEntity: KGEntity, l1Entities: KGEntity[]): KGRelation[] {
     return l1Entities.map(l1 => ({
       from: projectEntity.name,
       to: l1.name,
-      type: 'parent-child',
+      type: 'contains',
       weight: 1.0,
       source: 'explicit' as const,
     }));
