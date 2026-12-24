@@ -199,6 +199,15 @@ async function updateTimingStatistics(
   }
 }
 
+/** The status on disk, or undefined when the file cannot be read. */
+function readProgressStatus(progressFile: string): string | undefined {
+  try {
+    return JSON.parse(fs.readFileSync(progressFile, 'utf8')).status;
+  } catch {
+    return undefined;
+  }
+}
+
 function tryDispatch(event: Parameters<typeof dispatch>[0]): void {
   try {
     dispatch(event);
@@ -299,6 +308,10 @@ export async function runCoordinatorWorkflow(
       return { success: false, status: 'cancelled', steps, error: 'cancelled' };
     }
     if (execution.status === 'completed') {
+      // The coordinator's last write is the full snapshot (steps, batches,
+      // summary). The subscriber would replace it with the state machine's bare
+      // terminal state, so detach it first.
+      unsubscribe();
       tryDispatch({ type: 'complete', summary: { steps, message: `Workflow ${execution.status}` } });
     } else {
       tryDispatch({ type: 'fail', error: `Workflow ${execution.status}`, step: String(execution.currentStep) });
@@ -307,8 +320,11 @@ export async function runCoordinatorWorkflow(
     log(`[CoordinatorRun] Workflow completed: ${execution.status}`, 'info', { steps });
 
     // Reads stepsDetail from the progress file, so it must run while the
-    // subscriber's full write is still what is on disk.
+    // coordinator's full write is still what is on disk.
     if (execution.status === 'completed') {
+      if (readProgressStatus(progressFile) !== 'completed') {
+        writeTerminalState(progressFile, 'completed', { steps, message: 'Workflow completed' });
+      }
       const totalBatches = (execution as any).batchIterations?.length ||
                           resolvedParameters.totalBatches || 1;
       await updateTimingStatistics(progressFile, resolvedWorkflowName, totalBatches);

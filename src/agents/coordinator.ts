@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { log } from "../logging.js";
 import { GitHistoryAgent } from "./git-history-agent.js";
+import type { CodeEvolutionPattern } from "./git-history-agent.js";
 import { VibeHistoryAgent } from "./vibe-history-agent.js";
 import { SemanticAnalysisAgent } from "./semantic-analysis-agent.js";
 import { WebSearchAgent } from "./web-search.js";
@@ -36,7 +37,6 @@ import { SmartOrchestrator, createSmartOrchestrator, type StepResultWithMetadata
 import { AgentResponse, AgentIssue, createIssue, createDefaultMetadata, createDefaultRouting, createAgentResponse } from "../types/agent-response.js";
 import { UKBTraceReportManager } from "../utils/ukb-trace-report.js";
 import { isMockLLMEnabled, getMockDelay } from "../mock/llm-mock-service.js";
-import { compareSnapshots, writeComparisonLog } from "../utils/comparison-util.js";
 
 // Load mock mode timing configs
 const mockModeConfig = loadOrchestratorConfig().mock_mode;
@@ -64,6 +64,26 @@ const PROGRESS_PRESERVE_KEYS = [
 const PROGRESS_PRESERVE_NESTED: ReadonlyArray<readonly [string, string]> = [
   ['config', 'singleStepMode'],
 ] as const;
+
+/**
+ * The semantic analysis names a batch's key patterns as bare strings; the
+ * observation agent wants CodeEvolutionPattern. The batch's commit subjects are
+ * the evidence: the agent quotes them in its prompt. Typed, because an untyped
+ * literal without `commits` once made it drop every code evolution observation.
+ */
+export function toCodeEvolution(
+  keyPatterns: string[] | undefined,
+  commits: Array<{ message?: string }>,
+): CodeEvolutionPattern[] {
+  const subjects = commits.map(c => (c.message || '').split('\n')[0]).filter(Boolean);
+  return (keyPatterns || []).map(pattern => ({
+    pattern,
+    occurrences: 1,
+    files: [],
+    commits: subjects,
+    trend: 'stable',
+  }));
+}
 
 /**
  * Read-modify-write helper that preserves the state-machine subscriber's
@@ -426,7 +446,13 @@ export class CoordinatorAgent {
    */
   private writeProgressFile(execution: WorkflowExecution, workflow: WorkflowDefinition, currentStep?: string, runningSteps?: string[], batchProgress?: { currentBatch: number; totalBatches: number; batchId?: string }): void {
     try {
-      const progressPath = `${this.repositoryPath}/.data/workflow-progress-legacy.json`;
+      // A run the watchdog has already failed keeps executing until its current
+      // step settles; its step updates must not turn 'failed' back to 'running'.
+      if (getWorkflowState().status === 'failed') return;
+
+      // The one file the dashboard reads. The state machine's subscriber writes
+      // it too, but only on start and on the terminal transition.
+      const progressPath = `${this.repositoryPath}/.data/workflow-progress.json`;
       const abortPath = `${this.repositoryPath}/.data/workflow-abort.json`;
 
       // CRITICAL: Check for external abort signal FIRST (separate file to avoid race condition)
@@ -873,18 +899,14 @@ export class CoordinatorAgent {
     // The state machine in THIS process is what obs-api's /api/workflows/cancel
     // dispatches into, and it is the only cancel an in-process run can see.
     //
-    // The file check below has never fired on its own: it reads the
-    // coordinator's OWN legacy progress file, which nothing writes 'cancelled'
-    // into — the dashboard cancels workflow-progress.json. A spawned runner was
-    // only ever stopped by having its PID killed, which is not an option for a
-    // run inside obs-api: before this check, a cancelled in-process batch run
-    // kept going to the end.
+    // The file check below covers a spawned runner, whose state machine the
+    // dashboard cannot reach: it writes 'cancelled' into workflow-progress.json.
     if (getWorkflowState().status === 'cancelled') {
       log('Workflow cancellation detected from the workflow state machine', 'info');
       return true;
     }
     try {
-      const progressPath = `${this.repositoryPath}/.data/workflow-progress-legacy.json`;
+      const progressPath = `${this.repositoryPath}/.data/workflow-progress.json`;
       if (fs.existsSync(progressPath)) {
         const progress = JSON.parse(fs.readFileSync(progressPath, 'utf8'));
         if (progress.status === 'cancelled') {
@@ -984,7 +1006,7 @@ export class CoordinatorAgent {
    * @param isSubstep - If true, only pause when stepIntoSubsteps is enabled
    */
   private async checkSingleStepPause(stepName: string, isSubstep: boolean = false): Promise<void> {
-    const progressPath = `${this.repositoryPath}/.data/workflow-progress-legacy.json`;
+    const progressPath = `${this.repositoryPath}/.data/workflow-progress.json`;
 
     // Initial setup - these errors should NOT cause workflow to continue
     try {
@@ -2403,21 +2425,6 @@ export class CoordinatorAgent {
       // Write final progress file with completed status for external monitoring
       this.writeProgressFile(execution, workflow);
 
-      // Migration: Compare legacy and new progress files for divergence detection
-      try {
-        const legacyPath = `${this.repositoryPath}/.data/workflow-progress-legacy.json`;
-        const newPath = `${this.repositoryPath}/.data/workflow-progress.json`;
-        const logPath = `${this.repositoryPath}/.data/comparison-log.json`;
-        const divergences = compareSnapshots(legacyPath, newPath);
-        writeComparisonLog(divergences, logPath, legacyPath, newPath);
-        if (divergences.length > 0) {
-          process.stderr.write(`[Migration] ${divergences.length} divergence(s) detected after DAG workflow completion\n`);
-        } else {
-          process.stderr.write('[Migration] No divergences detected after DAG workflow completion\n');
-        }
-      } catch (compErr) {
-        process.stderr.write(`[Migration] Comparison failed (non-critical): ${compErr instanceof Error ? compErr.message : String(compErr)}\n`);
-      }
 
     } catch (error) {
       execution.status = "failed";
@@ -3047,12 +3054,7 @@ export class CoordinatorAgent {
                   impact: p.confidence > 0.7 ? 'high' : p.confidence > 0.4 ? 'medium' : 'low',
                   commit: gitAnalysis.commits[0]?.hash || 'unknown'
                 })),
-                codeEvolution: (semanticResult?.semanticInsights?.keyPatterns || []).map((pattern: string) => ({
-                  pattern,
-                  frequency: 1,
-                  files: [],
-                  trend: 'stable'
-                }))
+                codeEvolution: toCodeEvolution(semanticResult?.semanticInsights?.keyPatterns, gitAnalysis.commits)
               };
 
               // Store enriched git analysis for use in second observation generation call
@@ -4475,22 +4477,6 @@ export class CoordinatorAgent {
       // Write final progress file for dashboard
       this.writeProgressFile(execution, workflow);
 
-      // Migration: Compare legacy and new progress files for divergence detection
-      try {
-        const repoPath = parameters.repositoryPath || this.repositoryPath;
-        const legacyPath = `${repoPath}/.data/workflow-progress-legacy.json`;
-        const newPath = `${repoPath}/.data/workflow-progress.json`;
-        const logPath = `${repoPath}/.data/comparison-log.json`;
-        const batchDivergences = compareSnapshots(legacyPath, newPath);
-        writeComparisonLog(batchDivergences, logPath, legacyPath, newPath);
-        if (batchDivergences.length > 0) {
-          process.stderr.write(`[Migration] ${batchDivergences.length} divergence(s) detected after batch workflow completion\n`);
-        } else {
-          process.stderr.write('[Migration] No divergences detected after batch workflow completion\n');
-        }
-      } catch (compErr) {
-        process.stderr.write(`[Migration] Comparison failed (non-critical): ${compErr instanceof Error ? compErr.message : String(compErr)}\n`);
-      }
 
       // Finalize and save workflow report for dashboard history
       // For batch workflows: stepsCompleted = all workflow steps (they all run per batch)

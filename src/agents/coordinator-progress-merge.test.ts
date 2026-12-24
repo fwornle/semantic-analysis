@@ -21,7 +21,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 
-import { preserveFromExisting } from './coordinator.js';
+import { preserveFromExisting, toCodeEvolution, CoordinatorAgent } from './coordinator.js';
+import { ObservationGenerationAgent } from './observation-generation-agent.js';
 
 // ---------------------------------------------------------------------------
 // Temp-directory helpers
@@ -221,5 +222,42 @@ describe('coordinator.preserveFromExisting — field-preserving merge', () => {
       true,
       `expected stderr to contain a writeProgressFile diagnostic; got: ${JSON.stringify(stderrCalls)}`
     );
+  });
+});
+
+describe('batch run → dashboard and observation agent', () => {
+  it('step updates land in the file the dashboard reads', () => {
+    fs.mkdirSync(path.join(tmpDir, '.data'));
+    const fake = Object.create(CoordinatorAgent.prototype) as any;
+    fake.repositoryPath = tmpDir;
+    fake.team = 'coding';
+    fake.smartOrchestrator = { getMultiAgentProcessData: () => null };
+    fake.writeProgressFile(
+      { id: 'x', workflow: 'batch-analysis', status: 'running', startTime: new Date(), results: {}, errors: [], currentStep: 0, totalSteps: 1 },
+      { name: 'batch-analysis', steps: [{ name: 'extract_batch_commits', phase: 'batch' }] },
+      'extract_batch_commits', ['extract_batch_commits'],
+      { currentBatch: 2, totalBatches: 40, batchId: 'batch-002' },
+    );
+    const written = JSON.parse(fs.readFileSync(path.join(tmpDir, '.data', 'workflow-progress.json'), 'utf8'));
+    assert.equal(written.currentStep, 'extract_batch_commits');
+    assert.equal(written.batchProgress.currentBatch, 2);
+    assert.equal(typeof written.totalSteps, 'number');
+  });
+
+  it('a key pattern becomes a code evolution observation instead of being dropped', async () => {
+    const [pattern] = toCodeEvolution(['ModularRouting'], [{ message: 'feat: route\n\nbody' }, {}]);
+    assert.deepEqual(pattern.commits, ['feat: route']);
+    const agent = Object.create(ObservationGenerationAgent.prototype) as any;
+    let prompt = '';
+    agent.semanticAnalyzer = {
+      analyzeContent: async (p: string) => {
+        prompt = p;
+        return { insights: JSON.stringify({ entityName: 'ModularRouting', whatItIs: 'a', whyItMatters: 'b', guidance: 'c', trendInsight: 'd' }) };
+      },
+    };
+    const obs = await agent.createCodeEvolutionObservation(pattern, {});
+    assert.equal(obs?.name, 'ModularRouting');
+    assert.equal(obs.significance, 1);
+    assert.match(prompt, /Related Commits: feat: route/);
   });
 });
