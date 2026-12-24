@@ -16,7 +16,6 @@
 
 import { log } from '../logging.js';
 import { SemanticAnalyzer } from './semantic-analyzer.js';
-import type { OperatorResults } from './batch-scheduler.js';
 
 // Edge prediction weights from environment or defaults
 const EDGE_WEIGHTS = {
@@ -27,6 +26,15 @@ const EDGE_WEIGHTS = {
 
 // Minimum score threshold for edge prediction
 const EDGE_PREDICTION_THRESHOLD = parseFloat(process.env.EDGE_PREDICTION_THRESHOLD || '0.5');
+
+export interface OperatorResults {
+  conv: { processed: number; duration: number };
+  aggr: { core: number; nonCore: number; duration: number };
+  embed: { embedded: number; duration: number };
+  dedup: { merged: number; duration: number };
+  pred: { edgesAdded: number; duration: number };
+  merge: { entitiesAdded: number; duration: number };
+}
 
 export interface KGEntity {
   id: string;

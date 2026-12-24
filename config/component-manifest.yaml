@@ -128,7 +128,6 @@ components:
       - semantic-analysis
       - MCP
       - pipeline
-      - batch-analysis
     keywords:
       - ukb
       - wave
@@ -140,16 +139,15 @@ components:
       - batch
       - ontology
       - classification
-      - coordinator
     children:
       - name: Pipeline
         level: 2
-        description: 'The batch processing pipeline agents: coordinator, observation generation, KG operators, deduplication, and persistence.'
+        description: 'The wave-analysis pipeline (batch processing): wave controller, wave agents, QA, KG operators, and persistence.'
         aliases:
-          - coordinator
+          - wave-pipeline
           - batch-pipeline
         keywords:
-          - coordinator
+          - wave
           - batch
           - observation
           - KG

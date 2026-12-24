@@ -419,7 +419,7 @@ export class ContentValidationAgent {
 
   /**
    * Validate all entities in the graph database for staleness
-   * Called during incremental-analysis workflow to detect outdated entities
+   * Detects outdated entities
    */
   async validateAndRefreshStaleEntities(params: {
     semantic_analysis_results?: any;
@@ -1664,7 +1664,7 @@ export class ContentValidationAgent {
       {
         pattern: /\bu[kK][bB]\b/gi,
         message: "References deprecated 'ukb' command",
-        suggestion: "Use MCP semantic-analysis execute_workflow with 'incremental-analysis'"
+        suggestion: "Use MCP semantic-analysis execute_workflow with 'wave-analysis'"
       },
       {
         pattern: /`u[kK][bB]`/gi,
@@ -2897,13 +2897,13 @@ Respond with a JSON array:
     if (lowerName.includes('semantic') || lowerName.includes('analysis')) {
       observations.push({
         type: 'architecture',
-        content: `Uses multi-agent architecture: GitHistoryAgent, VibeHistoryAgent, ObservationGenerationAgent, InsightGenerationAgent, ContentValidationAgent, QualityAssuranceAgent`,
+        content: `Uses multi-agent architecture: Wave1ProjectAgent, Wave2ComponentAgent, Wave3DetailAgent, InsightGenerationAgent, OntologyClassificationAgent, QualityAssuranceAgent`,
         date: now,
         metadata: { confidence: 0.9, source: 'codebase-scan', refreshedAt: now }
       });
       observations.push({
         type: 'workflow',
-        content: `Orchestrated by Coordinator agent which manages agent lifecycle, parallel execution, and result aggregation`,
+        content: `Orchestrated by WaveController, which runs the waves in sequence with parallel agents inside each wave and persists after every wave`,
         date: now,
         metadata: { confidence: 0.9, source: 'codebase-scan', refreshedAt: now }
       });

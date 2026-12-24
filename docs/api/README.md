@@ -401,10 +401,7 @@ Cross-references added to React and Frontend technology nodes.
 ```
 
 **Available Workflows**:
-- `complete-analysis`: Full repository analysis with all agents
-- `incremental-analysis`: Analyze only recent changes
-- `pattern-extraction`: Focus on design pattern identification
-- `documentation-generation`: Generate comprehensive documentation
+- `wave-analysis`: Full (batch) analysis of the repository, run inside obs-api
 
 **Returns**:
 ```typescript
@@ -419,7 +416,7 @@ Cross-references added to React and Frontend technology nodes.
 **Example**:
 ```typescript
 // Execute comprehensive analysis
-execute_workflow("complete-analysis", {
+execute_workflow("wave-analysis", {
   repository_path: "/path/to/project",
   include_documentation: true,
   generate_diagrams: true
@@ -428,7 +425,7 @@ execute_workflow("complete-analysis", {
 // Response
 # Workflow Execution
 
-**Workflow:** complete-analysis
+**Workflow:** wave-analysis
 **Description:** Full repository analysis with all agents
 
 ## Status
@@ -706,20 +703,6 @@ This document captures key lessons learned from the semantic analysis.
 
 ## Agent APIs
 
-### CoordinatorAgent
-**Purpose**: Orchestrates workflows and coordinates between agents
-
-**Key Methods**:
-```typescript
-class CoordinatorAgent {
-  async executeWorkflow(name: string, params: object): Promise<WorkflowResult>;
-  async validateOutput(result: any): Promise<ValidationResult>;
-  async monitorExecution(workflowId: string): Promise<ExecutionStatus>;
-}
-```
-
----
-
 ### SemanticAnalyzer
 **Purpose**: AI-powered content and code analysis
 
@@ -826,7 +809,7 @@ await create_ukb_entity_with_insight("MyPattern", "DesignPattern", docs);
 const repoAnalysis = await analyze_repository("/path/to/repo");
 
 // 2. Execute comprehensive workflow
-const workflow = await execute_workflow("complete-analysis", {
+const workflow = await execute_workflow("wave-analysis", {
   repository_path: "/path/to/repo",
   generate_diagrams: true
 });

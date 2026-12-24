@@ -229,10 +229,9 @@ export function clearAgentLLMOverride(repositoryPath: string, agentId: string): 
 }
 
 /**
- * Get mock delay from config (uses orchestrator.yaml default, overridable via progress file)
+ * Mock delay in ms; the progress file overrides the default
  */
 export function getMockDelay(repositoryPath: string): number {
-  // Default from orchestrator.yaml mock_mode.default_llm_delay_ms (250ms)
   const DEFAULT_MOCK_DELAY = 250;
 
   try {

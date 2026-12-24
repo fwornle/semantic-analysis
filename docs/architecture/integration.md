@@ -82,7 +82,7 @@ curl -X POST http://localhost:8765/api/semantic/analyze-code \
 curl -X POST http://localhost:8765/api/semantic/execute-workflow \
   -H "Content-Type: application/json" \
   -d '{
-    "workflow_name": "complete-analysis",
+    "workflow_name": "wave-analysis",
     "parameters": {}
   }'
 ```
@@ -218,7 +218,7 @@ const coordinator = new CoordinatorAgent({
 
 ```typescript
 try {
-  const results = await coordinator.executeWorkflow('complete-analysis');
+  const results = await coordinator.executeWorkflow('wave-analysis');
 } catch (error) {
   if (error.code === 'API_RATE_LIMIT') {
     // Fall back to simpler analysis

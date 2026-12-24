@@ -1,22 +1,20 @@
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
-import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { log } from "./logging.js";
 import { SemanticAnalysisAgent } from "./agents/semantic-analysis-agent.js";
 import { SemanticAnalyzer } from "./agents/semantic-analyzer.js";
-import { CoordinatorAgent } from "./agents/coordinator.js";
 import { InsightGenerationAgent } from "./agents/insight-generation-agent.js";
 import { DeduplicationAgent } from "./agents/deduplication.js";
 import { WebSearchAgent } from "./agents/web-search.js";
 // Phase 42.2 Plan 04 — legacy PersistenceAgent retired. Tool handlers
 // now construct the km-core adapter directly and use its surface (plus
 // legacy-consumer-helpers for the file-system-only operations).
-import { ContentValidationAgent, type EntityRefreshResult } from "./agents/content-validation-agent.js";
+import { ContentValidationAgent } from "./agents/content-validation-agent.js";
 import { CodeGraphAgent } from "./agents/code-graph-agent.js";
 // Phase 42.2 Plan 04 — GraphDatabaseAdapter retired in favor of the
 // km-core adapter (Phase 42-01 strangler surface).
 import { createKmCoreAdapter, type KmCoreAdapter } from "./storage/km-core-adapter.js";
 import { acquireKmStore, type AcquiredStore } from "./storage/km-store-host.js";
-import { requireTenant, scopeResolver } from "./scope.js";
+import { requireTenant } from "./scope.js";
 import { repositoryRoot } from "./data-paths.js";
 import { cleanupEntityFiles as cleanupEntityFilesViaAdapter } from "./storage/legacy-consumer-helpers.js";
 import {
@@ -33,192 +31,18 @@ import {
 import { OntologyRegistry } from "@fwornle/km-core";
 import { OntologyValidator } from "./ontology/OntologyValidator.js";
 import fs from "fs/promises";
-import { mkdirSync, writeFileSync, existsSync, readFileSync, unlinkSync, openSync, closeSync, readdirSync, appendFileSync } from "fs";
+import { mkdirSync, writeFileSync, existsSync, readFileSync, readdirSync } from "fs";
 import path from "path";
-import { spawn } from "child_process";
-import { fileURLToPath } from "url";
-import { getState, dispatch } from './workflow-state-machine.js';
-import { InvalidTransitionError } from './shared/workflow-types/transitions.js';
+import { getState } from './workflow-state-machine.js';
 import { proposeOntologyClasses } from './storage/ontology-proposals.js';
 
-// ES module compatible __dirname
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-// Server reference for sending progress messages
-let serverInstance: Server | null = null;
-
-// Track running async workflows
-interface RunningWorkflow {
-  id: string;
-  workflowName: string;
-  startTime: Date;
-  repositoryPath: string;
-  parameters: Record<string, any>;
-  status: 'running' | 'completed' | 'failed';
-  error?: string;
-  result?: any;
-  pid?: number;  // Process ID of detached workflow runner
-}
-const runningWorkflows = new Map<string, RunningWorkflow>();
-
 /**
- * Set the server instance for sending progress messages
- */
-export function setServerInstance(server: Server): void {
-  serverInstance = server;
-  log("Server instance set for progress updates", "info");
-}
-
-/**
- * Send a progress update via MCP logging message
- */
-function sendProgressUpdate(workflowId: string, message: string, data?: Record<string, any>): void {
-  if (serverInstance) {
-    try {
-      serverInstance.sendLoggingMessage({
-        level: "info",
-        data: `📊 [${workflowId}] ${message}${data ? ` | ${JSON.stringify(data)}` : ''}`,
-      });
-    } catch (error) {
-      log(`Failed to send progress update: ${error}`, "warning");
-    }
-  }
-}
-
-/**
- * Workflows that run inside obs-api, the km-core store's owner, rather than in
- * a spawned workflow-runner. Must match obs-api's WORKFLOW_RUNNERS
+ * The workflows execute_workflow starts. They run inside obs-api, the km-core
+ * store's owner. Must match obs-api's WORKFLOW_RUNNERS
  * (scripts/observations-api-server.mjs); tests/ukb/wave-analysis-single-owner
  * holds the two together.
  */
-const OBS_API_WORKFLOWS = new Set(['wave-analysis', 'batch-analysis', 'incremental-analysis', 'complete-analysis']);
-
-/**
- * Clean up any existing running workflows before starting a new one.
- * Prevents multiple workflows from conflicting on the progress file.
- *
- * @returns Object with cleanup results
- */
-async function cleanupExistingWorkflows(repositoryPath: string): Promise<{
-  cleaned: boolean;
-  killedPids: number[];
-  staleWorkflowId?: string;
-  error?: string;
-}> {
-  const result = { cleaned: false, killedPids: [] as number[], staleWorkflowId: undefined as string | undefined, error: undefined as string | undefined };
-
-  try {
-    const progressPath = path.join(repositoryPath, '.data', 'workflow-progress.json');
-    const configDir = path.join(repositoryPath, '.data', 'workflow-configs');
-
-    // Check progress file status for logging purposes
-    let progressStatus = 'unknown';
-    if (existsSync(progressPath)) {
-      try {
-        const progressData = JSON.parse(readFileSync(progressPath, 'utf-8'));
-        progressStatus = progressData.status || 'unknown';
-        result.staleWorkflowId = progressData.workflowId;
-
-        if (progressStatus === 'running') {
-          const lastUpdate = new Date(progressData.lastUpdate || progressData.startTime).getTime();
-          const now = Date.now();
-          const ageMs = now - lastUpdate;
-          log(`Found workflow in progress: ${progressData.workflowId || 'unknown'}, age: ${ageMs}ms`, 'info', {
-            workflowId: progressData.workflowId,
-            lastUpdate: progressData.lastUpdate,
-            ageMs,
-          });
-        }
-      } catch { /* ignore parse errors */ }
-    }
-
-    // ALWAYS check for running workflow processes, regardless of progress file status
-    // This catches cases where progress file was corrupted, process crashed, etc.
-    if (existsSync(configDir)) {
-      const files = await fs.readdir(configDir);
-      const pidFiles = files.filter(f => f.endsWith('.pid'));
-
-      log(`Checking ${pidFiles.length} PID files for running workflow processes`, 'info');
-
-      for (const pidFile of pidFiles) {
-        try {
-          const pid = parseInt(readFileSync(path.join(configDir, pidFile), 'utf-8').trim(), 10);
-          if (pid && !isNaN(pid)) {
-            // Check if process is still running
-            try {
-              process.kill(pid, 0); // Signal 0 = check if process exists
-
-              // Process exists - kill it
-              log(`Killing existing workflow process PID ${pid}`, 'warning', { pidFile });
-              process.kill(pid, 'SIGTERM');
-              result.killedPids.push(pid);
-              result.cleaned = true;
-
-              // Wait a moment for process to terminate
-              await new Promise(resolve => setTimeout(resolve, 500));
-
-              // Force kill if still running
-              try {
-                process.kill(pid, 0);
-                log(`Process ${pid} still alive, sending SIGKILL`, 'warning');
-                process.kill(pid, 'SIGKILL');
-              } catch {
-                // Process terminated - good
-              }
-            } catch {
-              // Process doesn't exist - that's fine, we'll clean up the file
-              log(`PID file ${pidFile} references non-existent process ${pid}`, 'info');
-            }
-
-            // Remove pid file (always clean up, process exists or not)
-            try {
-              unlinkSync(path.join(configDir, pidFile));
-              log(`Removed PID file: ${pidFile}`, 'info');
-            } catch { /* ignore */ }
-          }
-        } catch (e) {
-          log(`Error processing pid file ${pidFile}: ${e}`, 'warning');
-        }
-      }
-    }
-
-    // Cancel via state machine if currently running (transition to cancelled state)
-    if (progressStatus === 'running') {
-      try {
-        dispatch({ type: 'cancel', reason: 'Cancelled by new workflow start' });
-      } catch (err) {
-        // If state is already idle/completed/cancelled, InvalidTransitionError is expected
-        if (!(err instanceof InvalidTransitionError)) {
-          throw err;
-        }
-        // Fallback: write cancelled status directly to progress file for cross-process scenarios
-        // (the detached runner process has its own state machine instance)
-        const resetProgress = {
-          status: 'cancelled',
-          message: 'Cancelled by new workflow start',
-          cancelledAt: new Date().toISOString(),
-          previousWorkflowId: result.staleWorkflowId,
-        };
-        writeFileSync(progressPath, JSON.stringify(resetProgress, null, 2));
-      }
-      result.cleaned = true;
-    }
-
-  } catch (error) {
-    result.error = error instanceof Error ? error.message : String(error);
-    log(`Error during workflow cleanup: ${result.error}`, 'warning');
-  }
-
-  return result;
-}
-
-/**
- * Generate a unique workflow ID
- */
-function generateWorkflowId(): string {
-  return `wf_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-}
+const OBS_API_WORKFLOWS = new Set(['wave-analysis']);
 
 /**
  * Convert a name to kebab-case (lowercase with hyphens).
@@ -400,22 +224,18 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "execute_workflow",
-    description: "Execute a predefined analysis workflow. Long-running workflows (complete-analysis, incremental-analysis, batch-analysis) automatically use async mode to prevent MCP timeout. Returns immediately with workflow_id - use get_workflow_status to check progress.",
+    description: "Start wave-analysis, the full (batch) analysis of the repository. It runs in the background inside obs-api and this returns immediately - use get_workflow_status to check progress.",
     inputSchema: {
       type: "object",
       properties: {
         workflow_name: {
           type: "string",
-          description: "Name of the workflow to execute (e.g., 'complete-analysis', 'incremental-analysis')",
+          description: "Name of the workflow to execute: 'wave-analysis'",
         },
         parameters: {
           type: "object",
           description: "Optional parameters for the workflow",
           additionalProperties: true,
-        },
-        async_mode: {
-          type: "boolean",
-          description: "Run in background (default: true for long workflows like complete-analysis, incremental-analysis). Set to false only for quick workflows.",
         },
         debug: {
           type: "boolean",
@@ -510,28 +330,6 @@ export const TOOLS: Tool[] = [
         },
       },
       required: ["diagram_type", "content", "name"],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: "reset_analysis_checkpoint",
-    description: "Reset the incremental analysis checkpoint to re-analyze from a specific point in time. Useful when you want to re-process commits/sessions that were already analyzed.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        timestamp: {
-          type: "string",
-          description: "ISO timestamp to reset to (e.g., '2025-01-01T00:00:00.000Z'). If not provided, clears the checkpoint entirely to re-analyze everything.",
-        },
-        days_ago: {
-          type: "number",
-          description: "Alternative: Reset to N days ago from now. Ignored if 'timestamp' is provided.",
-        },
-        team: {
-          type: "string",
-          description: "Team name for the checkpoint file (defaults to 'coding')",
-        },
-      },
       additionalProperties: false,
     },
   },
@@ -778,9 +576,6 @@ export async function handleToolCall(name: string, args: any): Promise<any> {
         
       case "generate_plantuml_diagrams":
         return await handleGeneratePlantUMLDiagrams(args);
-
-      case "reset_analysis_checkpoint":
-        return await handleResetAnalysisCheckpoint(args);
 
       case "refresh_entity":
         return await handleRefreshEntity(args);
@@ -1032,466 +827,104 @@ async function handleCreateUkbEntity(args: any): Promise<any> {
 async function handleExecuteWorkflow(args: any): Promise<any> {
   const { workflow_name, parameters = {}, debug = false } = args;
 
-  // CRITICAL: Force async_mode=true for long-running workflows to prevent MCP timeout crashes
-  // These workflows can take 10-20 minutes and will kill the MCP connection if run synchronously
-  const longRunningWorkflows = ['complete-analysis', 'incremental-analysis', 'batch-analysis', 'wave-analysis'];
-  const forceAsync = longRunningWorkflows.includes(workflow_name);
-  const async_mode = args.async_mode ?? forceAsync; // Default to async for long workflows
-
-  // Map legacy workflow names to batch-analysis with appropriate defaults
-  const workflowMapping: Record<string, { target: string; defaults: Record<string, any> }> = {
-    'complete-analysis': {
-      target: 'batch-analysis',
-      // fullAnalysis: process ALL commits; forceCleanStart: clear old checkpoints
-      // resumeFromCheckpoint: resume if crashes mid-run (new checkpoints created per batch)
-      defaults: { fullAnalysis: true, forceCleanStart: true, resumeFromCheckpoint: true }
-    },
-    'incremental-analysis': {
-      target: 'batch-analysis',
-      // Fresh start each time - incremental means "since last analysis timestamp", not "resume crashed workflow"
-      defaults: { fullAnalysis: false, forceCleanStart: true, resumeFromCheckpoint: true }
-    },
-    'batch-analysis': {
-      target: 'batch-analysis',
-      // Fresh start by default - use complete-analysis for crash recovery behavior
-      defaults: { forceCleanStart: true, resumeFromCheckpoint: true }
-    },
-    'wave-analysis': {
-      target: 'wave-analysis',
-      defaults: {}
-    }
-  };
-
-  const mapping = workflowMapping[workflow_name];
-  const resolvedWorkflowName = mapping?.target || workflow_name;
-  const resolvedParameters = mapping ? { ...mapping.defaults, ...parameters } : parameters;
-
-  // Resolve repository path
-  let repositoryPath = resolvedParameters?.repository_path || resolvedParameters?.repositoryPath || '.';
-  if (repositoryPath === '.' && process.cwd().includes('semantic-analysis')) {
-    repositoryPath = path.join(process.cwd(), '../..');
-  } else if (repositoryPath && !path.isAbsolute(repositoryPath)) {
-    repositoryPath = path.resolve(repositoryPath);
-  }
-
-  // Generate workflow ID for tracking
-  const workflowId = generateWorkflowId();
-
-  log(`Executing workflow: ${workflow_name} (id: ${workflowId}, async: ${async_mode})`, "info", {
-    workflowId,
-    originalWorkflow: workflow_name,
-    resolvedWorkflow: resolvedWorkflowName,
-    asyncMode: async_mode,
-    parameters: resolvedParameters
+  const notStarted = (reason: string[]) => ({
+    content: [{ type: 'text' as const, text: ['# Workflow NOT started', '', ...reason].join('\n') }],
+    isError: true,
   });
 
-  // Compute debug flags early (needed for both async and sync paths)
-  const wantsMockLLM = debug || resolvedParameters?.mockLLM === true;
-  const wantsSingleStep = debug || resolvedParameters?.singleStepMode === true;
-  const wantsStepIntoSubsteps = debug || resolvedParameters?.stepIntoSubsteps === true;
+  if (!OBS_API_WORKFLOWS.has(workflow_name)) {
+    return notStarted([
+      `Unknown workflow: ${workflow_name}`,
+      '',
+      `Available: ${[...OBS_API_WORKFLOWS].join(', ')}`,
+    ]);
+  }
 
-  log(`Debug settings: debug=${debug}, mockLLM=${wantsMockLLM}, singleStepMode=${wantsSingleStep}, stepIntoSubsteps=${wantsStepIntoSubsteps}`, 'info');
+  const wantsMockLLM = debug || parameters?.mockLLM === true;
+  const wantsSingleStep = debug || parameters?.singleStepMode === true;
+  const wantsStepIntoSubsteps = debug || parameters?.stepIntoSubsteps === true;
 
-  // If async_mode, spawn a SEPARATE PROCESS to run the workflow
-  // This ensures workflow survives MCP disconnections
-  if (async_mode) {
-    // In Docker, use CODING_ROOT if available (container path differs from host path)
-    // This must be consistent for ALL paths to work correctly
-    const effectiveRepoPath = process.env.CODING_ROOT || repositoryPath;
-
-    // DEBUG: Trace path resolution
-    appendFileSync('/tmp/tools-debug.log', `[${new Date().toISOString()}] async_mode: CODING_ROOT=${process.env.CODING_ROOT}, repositoryPath=${repositoryPath}, effectiveRepoPath=${effectiveRepoPath}\n`);
-
-    // ── The UKB workflows run in obs-api, not in a spawned child ───────────
-    //
-    // obs-api is the knowledge graph's single writer for the life of its
-    // process. A child spawned from here would open a second store on the same
-    // Dolt database — a second writer with its own cached graph. Hand the run
-    // to the owner over HTTP instead — it
-    // executes the same run-wave-analysis.ts / run-coordinator-workflow.ts
-    // against its own open store and writes the same progress file, so the
-    // dashboard, the status tool and the [📚] badge all see an unchanged shape.
-    //
-    // This happens BEFORE the cleanup, the debug pre-write and the local start
-    // dispatch below, and touches none of them: obs-api may refuse (409, a
-    // different workflow holds its lock), and a refused request must not
-    // cancel or reconfigure the run it was refused for. The run writes its
-    // own debug settings once obs-api has accepted it.
-    //
-    // Deliberately NOT falling back to the spawn path when obs-api is
-    // unreachable: that fallback is precisely the run that fails a second later
-    // with an error naming the database rather than the daemon, which is what
-    // made this take three months to notice. Fail here, naming the cause.
-    if (OBS_API_WORKFLOWS.has(workflow_name)) {
-      const obsApiUrl = process.env.OBS_API_URL || 'http://host.docker.internal:12436';
-      const runUrl = `${obsApiUrl}/api/workflows/${workflow_name}/run`;
-      const notStarted = (reason: string[]) => ({
-        content: [{ type: 'text' as const, text: ['# Workflow NOT started', '', ...reason].join('\n') }],
-        isError: true,
-      });
-      try {
-        // The caller's own parameters, not resolvedParameters: obs-api applies
-        // each workflow's defaults itself, and its repository is its own root
-        // (a path from here names the container's mount, not the host's).
-        const { repository_path: _rp, repositoryPath: _rp2, ...callerParameters } = parameters || {};
-        const resp = await fetch(runUrl, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            // Strict: obs-api turns this into the run's tenant, so it is the
-            // tenant every entity the run writes gets stamped with.
-            team: resolvedParameters?.team ?? (await requireTenant()),
-            parameters: callerParameters,
-            config: {
-              singleStepMode: wantsSingleStep,
-              mockLLM: wantsMockLLM,
-              mockLLMDelay: resolvedParameters?.mockLLMDelay,
-              stepIntoSubsteps: wantsStepIntoSubsteps,
-            },
-          }),
-          signal: AbortSignal.timeout(10_000),
-        });
-        if (resp.status === 409) {
-          const body = await resp.json().catch(() => ({})) as { error?: string };
-          log(`${workflow_name} refused by obs-api: another workflow is running`, 'warning', { runUrl, error: body.error });
-          return notStarted([
-            body.error ?? `obs-api refused ${workflow_name}: another workflow is running.`,
-            '',
-            'Wait for it to finish (`semantic workflow status`), or cancel it, then retry.',
-          ]);
-        }
-        if (!resp.ok) {
-          throw new Error(`obs-api returned HTTP ${resp.status}`);
-        }
-        const body = await resp.json() as { jobId?: number; attached?: boolean };
-        log(`${workflow_name} dispatched to obs-api (in-process on the owned store)`, 'info', {
-          runUrl, jobId: body.jobId, attached: body.attached,
-        });
-        return {
-          content: [{
-            type: 'text' as const,
-            text: [
-              '# Workflow Started (obs-api, in-process)',
-              '',
-              `**Workflow:** ${workflow_name}`,
-              `**Job:** ${body.jobId ?? 'unknown'}${body.attached ? ' (attached to an in-flight run)' : ''}`,
-              `**Host:** ${obsApiUrl}`,
-              '',
-              'Runs inside obs-api because it owns the km-core store.',
-              'Progress: `.data/workflow-progress.json`, `semantic workflow status`,',
-              `or GET /api/workflows/${workflow_name}/status on obs-api.`,
-            ].join('\n'),
-          }],
-        };
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        log(`${workflow_name} dispatch to obs-api failed`, 'error', { runUrl, error: msg });
-        return notStarted([
-          `Could not reach obs-api at ${runUrl}: ${msg}`,
-          '',
-          `${workflow_name} runs inside obs-api because obs-api is the`,
-          "knowledge graph's single writer. Check the daemon:",
-          '',
-          '```',
-          'launchctl list | grep com.coding.obs-api',
-          'curl -s localhost:12436/health',
-          '```',
-        ]);
-      }
-    }
-
-    // CRITICAL: Clean up any existing running workflows before starting a new one
-    // This prevents multiple workflows from conflicting on the shared progress file
-    // NOTE: Cleanup may overwrite progress file with { status: 'cancelled' }
-    // Debug settings MUST be written AFTER cleanup to avoid being clobbered
-    const cleanup = await cleanupExistingWorkflows(effectiveRepoPath);
-    if (cleanup.cleaned) {
-      log(`Cleaned up existing workflow before starting new one`, 'info', {
-        killedPids: cleanup.killedPids,
-        previousWorkflowId: cleanup.staleWorkflowId,
-      });
-    }
-
-    // DEBUG/MOCK MODE: Write settings to progress file BEFORE dispatch.
-    // The dispatch triggers the state machine subscriber which writes to the same file.
-    // By writing first, the subscriber's merge logic preserves these settings.
-    if (wantsMockLLM || wantsSingleStep || wantsStepIntoSubsteps) {
-      log(`Writing debug settings to ${effectiveRepoPath}/.data/workflow-progress.json`, 'info');
-      const debugProgressFile = path.join(effectiveRepoPath, '.data', 'workflow-progress.json');
-      const dataDir = path.join(effectiveRepoPath, '.data');
-      mkdirSync(dataDir, { recursive: true });
-
-      let existingProgress: Record<string, any> = {};
-      if (existsSync(debugProgressFile)) {
-        try {
-          existingProgress = JSON.parse(readFileSync(debugProgressFile, 'utf-8'));
-        } catch {
-          // Ignore parse errors
-        }
-      }
-
-      const debugProgress: Record<string, any> = {
-        ...existingProgress,
-        status: 'starting',
-      };
-
-      // ALWAYS write singleStepMode and stepIntoSubsteps as top-level fields
-      // so the wave-controller can read them without falling back to config
-      debugProgress.singleStepMode = !!wantsSingleStep;
-      debugProgress.stepIntoSubsteps = !!wantsStepIntoSubsteps;
-      if (wantsSingleStep) {
-        debugProgress.stepPaused = false;
-        debugProgress.pausedAtStep = null;
-        debugProgress.singleStepUpdatedAt = new Date().toISOString();
-      }
-      if (wantsMockLLM) {
-        debugProgress.mockLLM = true;
-        debugProgress.mockLLMDelay = resolvedParameters?.mockLLMDelay ?? 500;
-        debugProgress.mockLLMUpdatedAt = new Date().toISOString();
-        debugProgress.llmState = {
-          globalMode: 'mock',
-          perAgentOverrides: existingProgress.llmState?.perAgentOverrides || {},
-          updatedAt: new Date().toISOString()
-        };
-      }
-
-      writeFileSync(debugProgressFile, JSON.stringify(debugProgress, null, 2));
-      log(`Pre-set debug settings: singleStepMode=${wantsSingleStep}, stepIntoSubsteps=${wantsStepIntoSubsteps}, mockLLM=${wantsMockLLM}`, 'info');
-    }
-
-    // Dispatch start event to in-process state machine AFTER debug settings are written.
-    // The subscriber's merge logic will preserve the debug settings we just wrote.
-    try {
-      dispatch({
-        type: 'start',
+  // obs-api is the knowledge graph's single writer for the life of its process,
+  // so the run is handed to it over HTTP and executes run-wave-analysis.ts
+  // against its open store. It writes the progress file the dashboard, the
+  // status tool and the status line read.
+  //
+  // Nothing local is touched before obs-api answers: it may refuse (409, a run
+  // holds its lock), and a refused request must not cancel or reconfigure the
+  // run it was refused for.
+  //
+  // There is deliberately no fallback when obs-api is unreachable: a process
+  // that opened its own store would fail with an error naming the database
+  // rather than the daemon. Fail here, naming the cause.
+  const obsApiUrl = process.env.OBS_API_URL || 'http://host.docker.internal:12436';
+  const runUrl = `${obsApiUrl}/api/workflows/${workflow_name}/run`;
+  try {
+    // obs-api's repository is its own root (a path from here names the
+    // container's mount, not the host's).
+    const { repository_path: _rp, repositoryPath: _rp2, ...callerParameters } = parameters || {};
+    const resp = await fetch(runUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        // Strict: obs-api turns this into the run's tenant, so it is the
+        // tenant every entity the run writes gets stamped with.
+        team: parameters?.team ?? (await requireTenant()),
+        parameters: callerParameters,
         config: {
           singleStepMode: wantsSingleStep,
           mockLLM: wantsMockLLM,
-          llmMode: wantsMockLLM ? 'mock' as const : 'public' as const,
+          mockLLMDelay: parameters?.mockLLMDelay,
           stepIntoSubsteps: wantsStepIntoSubsteps,
         },
-        workflowName: resolvedWorkflowName,
-        firstStep: 'initializing',
-      });
-    } catch (err) {
-      // If already running, log and continue (cleanup should have cancelled it)
-      if (err instanceof InvalidTransitionError) {
-        log(`State machine transition warning: ${err.message}`, 'warning');
-      }
-    }
-
-    // Store workflow info locally (for status queries before child writes progress)
-    const workflowInfo: RunningWorkflow = {
-      id: workflowId,
-      workflowName: workflow_name,
-      startTime: new Date(),
-      repositoryPath: effectiveRepoPath,  // Use effective path
-      parameters: resolvedParameters,
-      status: 'running',
-    };
-    runningWorkflows.set(workflowId, workflowInfo);
-
-    // Create config file for the workflow runner
-    const configDir = path.join(effectiveRepoPath, '.data', 'workflow-configs');
-    mkdirSync(configDir, { recursive: true });
-
-    const configFile = path.join(configDir, `${workflowId}.json`);
-    // CRITICAL: Use workflow-progress.json (not workflow-runner-progress.json)
-    // The dashboard and Coordinator both read/write workflow-progress.json
-    // The heartbeat must write to the same file for status to stay synchronized
-    const progressFile = path.join(effectiveRepoPath, '.data', 'workflow-progress.json');
-    const pidFile = path.join(configDir, `${workflowId}.pid`);
-
-    const config = {
-      workflowId,
-      workflowName: workflow_name,
-      repositoryPath: effectiveRepoPath,  // Use effective path
-      parameters: resolvedParameters,
-      progressFile,
-      pidFile,
-      // DEBUG: trace path resolution
-      _debug: {
-        CODING_ROOT: process.env.CODING_ROOT || 'NOT_SET',
-        originalRepositoryPath: repositoryPath,
-        effectiveRepoPath: effectiveRepoPath,
-      }
-    };
-
-    writeFileSync(configFile, JSON.stringify(config, null, 2));
-
-    // Spawn the workflow runner as a detached process
-    const runnerScript = path.join(__dirname, 'workflow-runner.js');
-
-    // Create log file for workflow runner output (captures crashes, errors, debug info)
-    const logsDir = path.join(effectiveRepoPath, '.data', 'workflow-logs');
-    mkdirSync(logsDir, { recursive: true });
-    const logFilePath = path.join(logsDir, `${workflowId}.log`);
-
-    log(`Spawning workflow runner: ${runnerScript}`, 'info', {
-      workflowId,
-      configFile,
-      repositoryPath,
-      logFile: logFilePath
+      }),
+      signal: AbortSignal.timeout(10_000),
     });
-
-    try {
-      // Open log file for stdout/stderr capture
-      const logFd = openSync(logFilePath, 'a');
-
-      const child = spawn('node', [runnerScript, configFile], {
-        cwd: effectiveRepoPath,  // Use effective path for Docker compatibility
-        detached: true,  // Run independently of parent
-        stdio: ['ignore', logFd, logFd],  // Redirect stdout/stderr to log file
-        env: {
-          ...process.env,
-          WORKFLOW_ID: workflowId,
-          WORKFLOW_LOG_FILE: logFilePath,
-          NODE_ENV: process.env.NODE_ENV || 'production',
-          // Increase heap size to 8GB to handle large accumulated KG operations across 24 batches
-          NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --max-old-space-size=8192`.trim(),
-        }
-      });
-
-      // Unref so parent can exit without waiting for child
-      child.unref();
-
-      // Close file descriptor in parent (child keeps it open)
-      closeSync(logFd);
-
-      log(`Workflow runner spawned with PID: ${child.pid}`, 'info', {
-        workflowId,
-        pid: child.pid,
-        logFile: logFilePath
-      });
-
-      // Update workflow info with PID
-      workflowInfo.pid = child.pid;
-
-    } catch (spawnError) {
-      // If spawn fails, clean up and return error
-      try { unlinkSync(configFile); } catch (e) { /* ignore */ }
-      workflowInfo.status = 'failed';
-      workflowInfo.error = spawnError instanceof Error ? spawnError.message : String(spawnError);
-
-      return {
-        content: [
-          {
-            type: "text",
-            text: `# Workflow Failed to Start\n\n**Error:** ${workflowInfo.error}\n\nFailed to spawn workflow runner process.`,
-          },
-        ],
-      };
+    if (resp.status === 409) {
+      const body = await resp.json().catch(() => ({})) as { error?: string };
+      log(`${workflow_name} refused by obs-api: another workflow is running`, 'warning', { runUrl, error: body.error });
+      return notStarted([
+        body.error ?? `obs-api refused ${workflow_name}: another workflow is running.`,
+        '',
+        'Wait for it to finish (`semantic workflow status`), or cancel it, then retry.',
+      ]);
     }
-
-    // Return immediately with workflow ID
+    if (!resp.ok) {
+      throw new Error(`obs-api returned HTTP ${resp.status}`);
+    }
+    const body = await resp.json() as { jobId?: number; attached?: boolean };
+    log(`${workflow_name} dispatched to obs-api (in-process on the owned store)`, 'info', {
+      runUrl, jobId: body.jobId, attached: body.attached,
+    });
     return {
-      content: [
-        {
-          type: "text",
-          text: `# Workflow Started (Async Mode)\n\n**Workflow ID:** \`${workflowId}\`\n**Workflow:** ${workflow_name}\n**Repository:** ${repositoryPath}\n**Started:** ${new Date().toISOString()}\n\n## Next Steps\n\nThe workflow is now running in a **separate process** (survives disconnections). To check progress:\n\n\`\`\`\nUse get_workflow_status with workflow_id: "${workflowId}"\n\`\`\`\n\nOr check the progress file at: \`.data/workflow-progress.json\`\n\n**Note:** Progress updates will also be sent via MCP logging messages.`,
-        },
-      ],
+      content: [{
+        type: 'text' as const,
+        text: [
+          '# Workflow Started (obs-api, in-process)',
+          '',
+          `**Workflow:** ${workflow_name}`,
+          `**Job:** ${body.jobId ?? 'unknown'}${body.attached ? ' (attached to an in-flight run)' : ''}`,
+          `**Host:** ${obsApiUrl}`,
+          '',
+          'Runs inside obs-api because it owns the km-core store.',
+          'Progress: `.data/workflow-progress.json`, `semantic workflow status`,',
+          `or GET /api/workflows/${workflow_name}/status on obs-api.`,
+        ].join('\n'),
+      }],
     };
-  }
-
-  // Synchronous mode (default) - original behavior with progress updates
-  const coordinator = new CoordinatorAgent(repositoryPath);
-
-  // Send initial progress update
-  sendProgressUpdate(workflowId, "Starting synchronous workflow execution...");
-
-  try {
-    const workflows = coordinator.getWorkflows();
-    const workflow = workflows.find(w => w.name === resolvedWorkflowName);
-    const isBatchWorkflow = workflow?.type === 'iterative' || resolvedWorkflowName === 'batch-analysis';
-
-    log(`Workflow type: ${workflow?.type || 'standard'}, isBatchWorkflow: ${isBatchWorkflow}`, "info");
-
-    const execution = isBatchWorkflow
-      ? await coordinator.executeBatchWorkflow(resolvedWorkflowName, resolvedParameters)
-      : await coordinator.executeWorkflow(resolvedWorkflowName, resolvedParameters);
-
-    // Format execution results
-    const statusEmoji = execution.status === "completed" ? "✅" : execution.status === "failed" ? "❌" : "⚡";
-    const duration = execution.endTime ?
-      `${Math.round((execution.endTime.getTime() - execution.startTime.getTime()) / 1000)}s` :
-      "ongoing";
-
-    let progressDisplay = `**Steps:** ${execution.currentStep}/${execution.totalSteps}`;
-    if (execution.batchProgress) {
-      progressDisplay += ` | **Batches:** ${execution.batchProgress.currentBatch}/${execution.batchProgress.totalBatches}`;
-    }
-
-    let resultText = `# Workflow Execution\n\n**Workflow ID:** \`${workflowId}\`\n**Workflow:** ${workflow_name}\n**Status:** ${statusEmoji} ${execution.status}\n**Duration:** ${duration}\n${progressDisplay}\n\n## Parameters\n${JSON.stringify(resolvedParameters || {}, null, 2)}\n\n`;
-
-    if (Object.keys(execution.results).length > 0) {
-      resultText += "## Results\n";
-      for (const [step, result] of Object.entries(execution.results)) {
-        resultText += `- **${step}**: ${typeof result === 'object' ? 'Completed' : result}\n`;
-      }
-      resultText += "\n";
-    }
-
-    const qaResults = execution.results.quality_assurance;
-    if (qaResults && qaResults.validations) {
-      resultText += "## Quality Assurance\n";
-      for (const [stepName, qa] of Object.entries(qaResults.validations)) {
-        const qaReport = qa as any;
-        const qaEmoji = qaReport.passed ? "✅" : "❌";
-        resultText += `- **${stepName}**: ${qaEmoji} ${qaReport.passed ? 'Passed' : 'Failed'}\n`;
-        if (qaReport.errors && qaReport.errors.length > 0) {
-          resultText += `  - Errors: ${qaReport.errors.join(', ')}\n`;
-        }
-        if (qaReport.warnings && qaReport.warnings.length > 0) {
-          resultText += `  - Warnings: ${qaReport.warnings.join(', ')}\n`;
-        }
-      }
-      resultText += "\n";
-    }
-
-    if (execution.errors.length > 0) {
-      resultText += "## Errors\n";
-      for (const error of execution.errors) {
-        resultText += `- ${error}\n`;
-      }
-      resultText += "\n";
-    }
-
-    if (execution.status === "completed") {
-      resultText += "## Generated Artifacts\n";
-      resultText += "**IMPORTANT**: Verify actual file modifications with `git status` before trusting this report.\n\n";
-      resultText += "Expected locations for generated files:\n";
-      resultText += "- `knowledge-management/insights/` - Insight documents\n";
-      resultText += "- `.data/knowledge-export/coding.json` - Knowledge base export (git-tracked)\n";
-      resultText += "- Dolt database `knowledge` (coding-services dolt sql-server) - persistent storage\n";
-      resultText += "- Generated PlantUML diagrams (.puml and .png files)\n\n";
-      resultText += "**VERIFY**: Run `git status` to confirm which files were actually modified.\n";
-    }
-
-    sendProgressUpdate(workflowId, `Workflow ${execution.status}`, { duration });
-
-    return {
-      content: [{ type: "text", text: resultText }],
-    };
-
-  } catch (error) {
-    log(`Workflow execution failed: ${workflow_name}`, "error", error);
-    sendProgressUpdate(workflowId, `Workflow FAILED: ${error instanceof Error ? error.message : String(error)}`);
-    return {
-      content: [
-        {
-          type: "text",
-          text: `# Workflow Execution Failed\n\n**Workflow ID:** \`${workflowId}\`\n**Workflow:** ${workflow_name}\n**Error:** ${error instanceof Error ? error.message : String(error)}\n\n## Parameters\n${JSON.stringify(parameters || {}, null, 2)}`,
-        },
-      ],
-    };
-  } finally {
-    try {
-      await coordinator.shutdown();
-      log("Coordinator shutdown completed after workflow", "info");
-    } catch (shutdownError) {
-      log("Error during coordinator shutdown", "error", shutdownError);
-    }
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    log(`${workflow_name} dispatch to obs-api failed`, 'error', { runUrl, error: msg });
+    return notStarted([
+      `Could not reach obs-api at ${runUrl}: ${msg}`,
+      '',
+      `${workflow_name} runs inside obs-api because obs-api is the`,
+      "knowledge graph's single writer. Check the daemon:",
+      '',
+      '```',
+      'launchctl list | grep com.coding.obs-api',
+      'curl -s localhost:12436/health',
+      '```',
+    ]);
   }
 }
 
@@ -1659,105 +1092,6 @@ async function handleGetWorkflowStatus(args: any): Promise<any> {
   }
 
   const progressFilePath = path.join(repoPath, '.data', 'workflow-progress.json');
-  const runnerProgressFilePath = path.join(repoPath, '.data', 'workflow-runner-progress.json');
-
-  // Check for detached workflow runner progress first (process-isolated workflows)
-  try {
-    if (existsSync(runnerProgressFilePath)) {
-      const runnerProgress = JSON.parse(readFileSync(runnerProgressFilePath, 'utf-8'));
-
-      // Check if this matches the requested workflow_id (or no specific ID requested)
-      if (!workflow_id || runnerProgress.workflowId === workflow_id) {
-        const statusEmoji = runnerProgress.status === 'completed' ? '✅' :
-                            runnerProgress.status === 'failed' ? '❌' :
-                            runnerProgress.status === 'running' ? '🔄' : '⏸️';
-
-        let statusText = `# Workflow Status (Process-Isolated)\n\n`;
-        statusText += `**Workflow ID:** \`${runnerProgress.workflowId}\`\n`;
-        statusText += `**Status:** ${statusEmoji} ${runnerProgress.status || 'unknown'}\n`;
-        statusText += `**PID:** ${runnerProgress.pid || 'N/A'}\n`;
-        statusText += `**Elapsed:** ${runnerProgress.elapsedSeconds || 0}s\n`;
-        statusText += `**Started:** ${runnerProgress.startTime || 'N/A'}\n`;
-        statusText += `**Last Update:** ${runnerProgress.lastUpdate || 'N/A'}\n`;
-
-        if (runnerProgress.message) {
-          statusText += `**Message:** ${runnerProgress.message}\n`;
-        }
-
-        if (runnerProgress.currentStep) {
-          statusText += `\n## Progress Details\n`;
-          statusText += `- **Current Step:** ${runnerProgress.currentStep}\n`;
-          if (runnerProgress.stepsCompleted !== undefined && runnerProgress.totalSteps !== undefined) {
-            statusText += `- **Steps:** ${runnerProgress.stepsCompleted}/${runnerProgress.totalSteps}\n`;
-          }
-          if (runnerProgress.batchProgress) {
-            statusText += `- **Batch:** ${runnerProgress.batchProgress.currentBatch}/${runnerProgress.batchProgress.totalBatches}\n`;
-          }
-        }
-
-        if (runnerProgress.error) {
-          statusText += `\n## Error\n${runnerProgress.error}\n`;
-        }
-
-        // Also merge with coordinator progress if available
-        if (existsSync(progressFilePath)) {
-          try {
-            const coordProgress = JSON.parse(readFileSync(progressFilePath, 'utf-8'));
-            if (coordProgress.currentStep) {
-              statusText += `\n## Coordinator Progress\n`;
-              statusText += `- **Current Step:** ${coordProgress.currentStep}\n`;
-              statusText += `- **Steps:** ${coordProgress.stepsCompleted || 0}/${coordProgress.totalSteps || 0}\n`;
-              if (coordProgress.batchProgress) {
-                statusText += `- **Batch:** ${coordProgress.batchProgress.currentBatch}/${coordProgress.batchProgress.totalBatches}\n`;
-              }
-            }
-          } catch (e) {
-            // Ignore parsing errors
-          }
-        }
-
-        return { content: [{ type: "text", text: statusText }] };
-      }
-    }
-  } catch (e) {
-    // Runner progress file may not exist or be malformed
-  }
-
-  // Check running workflows in-memory (legacy/non-detached)
-  if (workflow_id && runningWorkflows.has(workflow_id)) {
-    const wf = runningWorkflows.get(workflow_id)!;
-    const elapsed = Math.round((Date.now() - wf.startTime.getTime()) / 1000);
-
-    let statusText = `# Workflow Status\n\n**Workflow ID:** \`${wf.id}\`\n**Workflow:** ${wf.workflowName}\n**Status:** ${wf.status === 'running' ? '🔄 Running' : wf.status === 'completed' ? '✅ Completed' : '❌ Failed'}\n**Elapsed:** ${elapsed}s\n**Started:** ${wf.startTime.toISOString()}\n`;
-
-    if (wf.pid) {
-      statusText += `**PID:** ${wf.pid}\n`;
-    }
-
-    if (wf.error) {
-      statusText += `\n## Error\n${wf.error}\n`;
-    }
-
-    // Also read progress file for detailed progress
-    try {
-      if (existsSync(progressFilePath)) {
-        const progressData = JSON.parse(readFileSync(progressFilePath, 'utf-8'));
-        statusText += `\n## Progress Details\n`;
-        statusText += `- **Current Step:** ${progressData.currentStep || 'N/A'}\n`;
-        statusText += `- **Steps:** ${progressData.completedSteps || 0}/${progressData.totalSteps || 0}\n`;
-        if (progressData.batchProgress) {
-          statusText += `- **Batch:** ${progressData.batchProgress.currentBatch}/${progressData.batchProgress.totalBatches}\n`;
-        }
-        if (progressData.runningSteps && progressData.runningSteps.length > 0) {
-          statusText += `- **Running Steps:** ${progressData.runningSteps.join(', ')}\n`;
-        }
-      }
-    } catch (e) {
-      // Progress file may not exist yet
-    }
-
-    return { content: [{ type: "text", text: statusText }] };
-  }
 
   // Read progress file directly
   try {
@@ -2513,140 +1847,6 @@ note bottom of INSIGHTS
 end note
 
 @enduml`;
-}
-
-/**
- * Handler for reset_analysis_checkpoint tool
- * Allows resetting the incremental analysis marker to re-analyze from a specific point
- */
-async function handleResetAnalysisCheckpoint(args: any): Promise<any> {
-  // Lenient, and undefined-defaulted rather than resolved in the destructure.
-  // This team only names a CHECKPOINT FILE under var/ — machine-local churn, not
-  // knowledge — so the placeholder is a perfectly good filename and a strict
-  // resolve here would refuse a harmless maintenance operation.
-  //
-  // One-time effect of the change: the checkpoint moves from `coding` to the
-  // resolved scope, so the next analysis run re-analyses from the beginning.
-  // That is what this tool does on purpose anyway.
-  const { timestamp, days_ago } = args;
-  const team = args.team ?? (await scopeResolver()).resolveScope();
-
-  log(`Resetting analysis checkpoint for team: ${team}`, "info", { timestamp, days_ago });
-
-  try {
-    // Determine the new checkpoint timestamp
-    let newCheckpoint: string;
-    let description: string;
-
-    if (timestamp) {
-      // Use provided timestamp
-      const date = new Date(timestamp);
-      if (isNaN(date.getTime())) {
-        throw new Error(`Invalid timestamp format: ${timestamp}`);
-      }
-      newCheckpoint = date.toISOString();
-      description = `specific timestamp: ${newCheckpoint}`;
-    } else if (days_ago !== undefined && days_ago >= 0) {
-      // Calculate timestamp from days_ago
-      const date = new Date();
-      date.setDate(date.getDate() - days_ago);
-      newCheckpoint = date.toISOString();
-      description = `${days_ago} days ago (${newCheckpoint})`;
-    } else {
-      // Clear checkpoint entirely - this will re-analyze everything
-      newCheckpoint = '';
-      description = 'cleared (will re-analyze from the beginning)';
-    }
-
-    const repositoryPath = repositoryRoot();
-
-    // IMPORTANT: Reset BOTH checkpoint locations
-    // 1. Primary: .data/workflow-checkpoints.json (used by CheckpointManager)
-    // 2. Legacy: .data/knowledge-export/{team}.json (for backwards compatibility)
-
-    // 1. Reset the primary workflow-checkpoints.json file (CheckpointManager reads this FIRST)
-    const workflowCheckpointsFile = path.join(repositoryPath, '.data', 'workflow-checkpoints.json');
-    let workflowCheckpoints: any = {};
-    try {
-      const content = await fs.readFile(workflowCheckpointsFile, 'utf8');
-      workflowCheckpoints = JSON.parse(content);
-    } catch {
-      // File doesn't exist yet
-    }
-
-    const oldWorkflowCheckpoint = workflowCheckpoints.lastGitAnalysis || workflowCheckpoints.lastSuccessfulWorkflowCompletion || 'not set';
-
-    if (newCheckpoint) {
-      workflowCheckpoints.lastGitAnalysis = newCheckpoint;
-      workflowCheckpoints.lastVibeAnalysis = newCheckpoint;
-      workflowCheckpoints.lastSuccessfulWorkflowCompletion = newCheckpoint;
-    } else {
-      delete workflowCheckpoints.lastGitAnalysis;
-      delete workflowCheckpoints.lastVibeAnalysis;
-      delete workflowCheckpoints.lastSuccessfulWorkflowCompletion;
-    }
-    workflowCheckpoints.lastUpdated = new Date().toISOString();
-    workflowCheckpoints.checkpointResetAt = new Date().toISOString();
-    workflowCheckpoints.checkpointResetReason = description;
-
-    await fs.writeFile(workflowCheckpointsFile, JSON.stringify(workflowCheckpoints, null, 2), 'utf8');
-    log(`Primary checkpoint file reset: ${workflowCheckpointsFile}`, "info");
-
-    // 2. Also reset the legacy knowledge-export file (for backwards compatibility)
-    const legacyCheckpointFile = path.join(repositoryPath, '.data', 'knowledge-export', `${team}.json`);
-
-    log(`Legacy checkpoint file: ${legacyCheckpointFile}`, "info");
-
-    // Read current file
-    let data: any = { entities: [], relations: [], metadata: {} };
-    try {
-      const content = await fs.readFile(legacyCheckpointFile, 'utf8');
-      data = JSON.parse(content);
-    } catch (error) {
-      log(`Legacy checkpoint file not found or invalid, creating new one`, "warning");
-      data.metadata = {};
-    }
-
-    // Store the old value for reporting
-    const oldCheckpoint = data.metadata?.lastSuccessfulWorkflowCompletion || oldWorkflowCheckpoint;
-
-    // Update or clear the checkpoint
-    if (newCheckpoint) {
-      data.metadata.lastSuccessfulWorkflowCompletion = newCheckpoint;
-    } else {
-      delete data.metadata.lastSuccessfulWorkflowCompletion;
-    }
-
-    // Also update related timestamps for consistency
-    data.metadata.last_updated = new Date().toISOString();
-    data.metadata.checkpointResetAt = new Date().toISOString();
-    data.metadata.checkpointResetReason = description;
-
-    // Write back to file
-    await fs.writeFile(legacyCheckpointFile, JSON.stringify(data, null, 2), 'utf8');
-
-    log(`Checkpoint reset successfully`, "info", { oldCheckpoint, newCheckpoint: newCheckpoint || 'cleared' });
-
-    return {
-      content: [
-        {
-          type: "text",
-          text: `# Analysis Checkpoint Reset\n\n**Team:** ${team}\n**Previous checkpoint:** ${oldCheckpoint}\n**New checkpoint:** ${description}\n\n**Files updated:**\n- Primary: ${workflowCheckpointsFile}\n- Legacy: ${legacyCheckpointFile}\n\n**Updated:** ${new Date().toISOString()}\n\n---\n\nThe next \`ukb\` (incremental-analysis) run will now analyze changes since ${description}.\n\n**Tip:** Use \`days_ago: 7\` to re-analyze the last week, or omit both parameters to re-analyze everything.`
-        }
-      ],
-      metadata: {
-        team,
-        oldCheckpoint,
-        newCheckpoint: newCheckpoint || null,
-        workflowCheckpointsFile,
-        legacyCheckpointFile,
-        description
-      }
-    };
-  } catch (error) {
-    log(`Error resetting checkpoint`, "error", error);
-    throw error;
-  }
 }
 
 /**

@@ -1,5 +1,5 @@
 # Unified Agent Registry - Single Source of Truth
-# Used by: Coordinator, Dashboard, PlantUML Generator
+# Used by: Dashboard (live run view and old batch reports in History)
 # Version: 1.1 - Added tier annotations and batch processing agents
 
 # Model Tiers — these are COMPLEXITY BANDS, not providers.
@@ -46,7 +46,7 @@ orchestrator:
 # 16 Workflow Agents (13 original + 3 batch processing)
 agents:
   # --- Batch Processing Agents ---
-  # Layout for batch-analysis workflow (phased swimlane approach):
+  # Layout (phased swimlane approach, from the retired batch pipeline):
   # - Phase 0 (Initialization): Batch Scheduler plans all batches
   # - Phase 1-4 (Batch Loop): Git/Vibe → Semantic → KG Ops → QA → Checkpoint (repeats)
   # - Phase 5+ (Finalization): Persist → Dedup → Validate

@@ -1,6 +1,5 @@
 /**
- * One implementation of "run a wave-analysis to completion", shared by the two
- * callers that need it.
+ * "Run a wave-analysis to completion", for obs-api to call.
  *
  * ── Why this module exists ─────────────────────────────────────────────────
  * obs-api (scripts/observations-api-server.mjs) is the knowledge graph's
@@ -9,8 +8,7 @@
  * LSL-resolver job was already retired in favour of running in-process there
  * for exactly this reason.
  *
- * workflow-runner.ts never got the same treatment. It is spawned as a separate
- * process and opened its own GraphKMStore, so from the Plan 44-12 cutover
+ * The run used to be spawned as a separate process that opened its own GraphKMStore, so from the Plan 44-12 cutover
  * (2026-06-04) onward every wave-analysis run died one second in with
  * "Database failed to open". The failures are visible in .data/workflow-exit.log:
  * exit 1 on 2026-07-01, twice on 2026-08-27, and again on 2026-09-07. The last
@@ -18,11 +16,8 @@
  * held the lock.
  *
  * The fix is to run the workflow inside the owner. This module is the seam:
- * obs-api calls it with its own open store, and workflow-runner calls it
- * without one (a private store — right wherever obs-api is not running, such
- * as a fresh checkout or CI).
- * Keeping both on one function is the point: a second copy is how the two
- * paths would drift apart again.
+ * obs-api calls it with its own open store. Without one a private store is
+ * opened — right wherever obs-api is not running, such as CI.
  */
 
 import * as fs from 'fs';
@@ -55,8 +50,7 @@ export interface RunWaveAnalysisOptions {
   /**
    * Debug/mock configuration the run starts with. Defaults to a production run.
    *
-   * workflow-runner passes what it resolved from the progress file; obs-api
-   * passes what the caller sent in the POST body, so `ukb debug` single-steps
+   * obs-api passes what the caller sent in the POST body, so `ukb debug` single-steps
    * and mocks on the in-process path too. (It used to be omitted there, which
    * silently ran every `ukb debug` as a production run with real LLM calls.)
    */
@@ -93,9 +87,7 @@ function readProgressSnapshot(progressFile: string): Record<string, unknown> | n
  * Save a completed run's trace data to .data/trace-history/ for historical
  * comparison, keeping only the last 10 files.
  *
- * Lives here rather than in workflow-runner because both callers need it:
- * the runner used to own it, so the obs-api path wrote a workflow report but
- * no trace and the dashboard's History tab stayed empty for in-process runs.
+ * Lives with the run so the dashboard's History tab has a trace for every run.
  *
  * Never throws — trace history must not fail the workflow.
  */

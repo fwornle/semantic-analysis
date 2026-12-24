@@ -23,25 +23,23 @@ client that wants them.
 
 Invocation must stay in THIS process rather than a one-shot CLI: `execute_workflow` dispatches
 into an in-process workflow state machine whose broadcaster feeds the dashboard's
-`/workflow-events` view. The `CoordinatorAgent` orchestrates the 14-agent pipeline via workflow definitions in `config/workflows/*.json`; `WaveController` drives the multi-wave analysis flow (extract → analyze → classify → persist → dedup → predict → merge). The 8 LLM-enhanced agents share a `SemanticAnalyzer` service with automatic provider failover; the 2 infrastructure agents handle embedding-based dedup and stale-entity detection. All persistence converges on `PersistenceAgent`, which writes through km-core's REST contract — `semantic-analysis` owns no graph storage itself.
+`/workflow-events` view. `WaveController` drives the multi-wave analysis flow (extract → analyze → classify → persist → dedup → predict → merge). The 8 LLM-enhanced agents share a `SemanticAnalyzer` service with automatic provider failover; the 2 infrastructure agents handle embedding-based dedup and stale-entity detection. All persistence converges on `PersistenceAgent`, which writes through km-core's REST contract — `semantic-analysis` owns no graph storage itself.
 
-**14-Agent Catalog** (names + 1-line roles):
+**Agent Catalog** (names + 1-line roles):
 
-- **LLM-Enhanced (8):**
+- **LLM-Enhanced:**
   1. `GitHistoryAgent` — git commits since checkpoint + architectural decisions
   2. `VibeHistoryAgent` — LLM session summaries + pattern analysis
   3. `SemanticAnalysisAgent` — deep code-vs-conversation correlation
   4. `WebSearchAgent` — 40% keyword + 60% semantic relevance scoring
   5. `InsightGenerationAgent` — LLM insight + PlantUML diagram generation
-  6. `ObservationGenerationAgent` — structured observation extraction + domain classification
   7. `QualityAssuranceAgent` — semantic validation (fragments, generic content)
   8. `PersistenceAgent` — ontology classifier + canonical write path via km-core
 - **Infrastructure (2):**
   9. `DeduplicationAgent` — embedding cosine similarity, Jaccard fallback
   10. `ContentValidationAgent` — stale-entity detection + refresh recommendations
 - **Orchestration:**
-  11. `CoordinatorAgent` — workflow orchestration, `{{step}}` templating
-  12. `WaveController` — wave-analysis driver, sub-step events for dashboard progress
+  11. `WaveController` — wave-analysis driver, sub-step events for dashboard progress
 
 For per-agent enhancement detail, the 6-tier LLM provider chain, ontology classification internals, MCP tool reference, use cases, and project structure, see [docs/agent-details.md](docs/agent-details.md).
 
@@ -49,7 +47,7 @@ For per-agent enhancement detail, the 6-tier LLM provider chain, ontology classi
 
 | To add… | Edit… | Verify |
 |---------|-------|--------|
-| A new agent | New file `src/agents/<NewAgent>.ts` + register in `src/agents/index.ts` + add step in `src/coordinator.ts` workflow | `npm run build && npm test -- agents` |
+| A new agent | New file `src/agents/<NewAgent>.ts` + call it from the wave in `src/agents/wave-controller.ts` | `npm run build && npm test -- agents` |
 | Change LLM routing for a process | `config/workflows/<workflow>.json` `processOverrides` block | Restart container + check `/api/ukb/llm-mode` on the dashboard |
 | A new wave step | `src/wave-controller.ts` (step registration) + step implementation | `npm test -- wave-controller` |
 | A new dedup rule | `src/agents/dedup-agent.ts` (`calculateNameSimilarity` / fuzzy thresholds) | `npm test -- dedup` |

@@ -32,7 +32,7 @@
  *         the docker logs check directly. We instead read a passed-in count.)
  *
  *   SC#4: dashboard terminal-state — `.data/workflow-progress.json` shows
- *         status === 'completed'. The workflow-runner's writeTerminalState
+ *         status === 'completed'. The run's writeTerminalState
  *         helper (Phase 42-07 deliverable) provides this guarantee
  *         unconditionally; this check verifies it.
  *
