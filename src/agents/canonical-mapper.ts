@@ -213,6 +213,14 @@ export function toCanonicalEntity(
     baseMetadata.references = (raw as { references?: unknown }).references;
   }
 
+  // The evidence gap is set before the canonical emit and read in wave 4, so it
+  // has to survive augmentWithCanonical replacing the metadata.
+  const rawMetadata = (raw as { metadata?: Record<string, unknown> }).metadata;
+  if (rawMetadata?.evidenceGap === true) {
+    baseMetadata.evidenceGap = true;
+    if (rawMetadata.evidenceGapReason) baseMetadata.evidenceGapReason = rawMetadata.evidenceGapReason;
+  }
+
   // Assemble the canonical Entity (provisional — segments folded below).
   const provisional: Entity = {
     id: mintEntityId(),

@@ -18,6 +18,7 @@ import * as fs from 'fs';
 import { log } from '../logging.js';
 import { SemanticAnalyzer } from './semantic-analyzer.js';
 import { GraphifyGraph, type GraphNode } from './graphify-graph.js';
+import { rankEvidenceFiles } from '../utils/evidence-files.js';
 
 export interface CodeEntity {
   id: string;
@@ -415,6 +416,16 @@ export class CodeGraphAgent {
 
     log(`[CodeGraphAgent] Unrecognized Cypher query (returning []): ${q.slice(0, 160)}`, 'debug');
     return [];
+  }
+
+  /** Source files that are evidence for `name`, best first (see rankEvidenceFiles). */
+  evidenceFiles(name: string, keywords: string[] = [], limit?: number): string[] {
+    if (!this.graph.available()) return [];
+    const wanted = name.toLowerCase();
+    const definingFiles = this.graph.findByName(name)
+      .filter((n) => this.graph.nameOf(n).toLowerCase() === wanted && n.source_file)
+      .map((n) => n.source_file as string);
+    return rankEvidenceFiles(this.graph.files(), { name, keywords, definingFiles }, limit);
   }
 
   /** Extract all single-quoted string literals from a Cypher query. */

@@ -12,6 +12,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import { withParentFiles } from '../utils/evidence-files.js';
 import { log } from '../logging.js';
 import { isMockLLMEnabled, getMockDelay } from '../mock/llm-mock-service.js';
 import type { KGEntity, KGRelation } from './kg-operators.js';
@@ -240,7 +241,7 @@ export class Wave2ComponentAgent {
           const analysisInput: AnalyzeEntityCodeInput = {
             entityName: entity.name,
             entityType: entity.type,
-            codeFiles: input.componentFiles,
+            codeFiles: withParentFiles((await input.filesFor?.(entity.name)) ?? [], input.componentFiles),
             parentContext: input.l1Entity.observations,
             analysisDepth: 'deep',
             cgrContext: cgrPrompt || undefined,
