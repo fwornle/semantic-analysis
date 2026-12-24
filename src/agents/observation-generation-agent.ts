@@ -535,7 +535,7 @@ NAMING RULES:
             relationType: 'evidencedBy',
             type: 'evidencedBy',
             target: 'GitHistoryAnalysis',
-            description: `Pattern observed across ${pattern.commits.length} commits`
+            description: `Pattern identified from ${(pattern.commits || []).length} commits`
           }
         ],
         metadata: {
