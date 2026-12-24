@@ -85,13 +85,6 @@ Five core agents leverage advanced LLM capabilities through the `SemanticAnalyze
 
 ### 🟡 Orchestration & Coordination (4)
 
-#### 11. CoordinatorAgent — Workflow Orchestration
-
-- **Capability**: Workflow orchestration, task scheduling, and agent coordination with GraphDB integration
-- **Output**: Step results threaded through `{{stepName}}` templating; status broadcasts via SSE
-- **Note**: The Coordinator orchestrates ALL agents through workflow definitions — agents don't call each other directly; data flows through the coordinator via step dependencies and result templating.
-- **Source**: `src/coordinator.ts`
-
 #### 12-14. WaveController + sub-orchestration helpers
 
 - WaveController drives the multi-wave analysis workflow (extract → analyze → classify → persist → dedup → predict → merge) and emits sub-step events for dashboard progress tracking.
@@ -216,21 +209,6 @@ const workflow = await execute_workflow("wave-analysis", {
 // - Updated knowledge base with new checkpoint
 ```
 
-### 2. Incremental Analysis
-
-```typescript
-// Analyze only changes since last checkpoint
-const incremental = await execute_workflow("incremental-analysis", {
-  since_last_checkpoint: true
-});
-
-// Efficient analysis of:
-// - Recent git commits only
-// - New conversation sessions
-// - Incremental pattern updates
-// - Quick observation generation
-```
-
 ### 3. Pattern Extraction Pipeline
 
 ```typescript
@@ -253,7 +231,6 @@ src/
 ├── server.ts                  Core MCP server implementation
 ├── tools.ts                   Tool definitions and handlers
 ├── logging.ts                 Logging utilities
-├── coordinator.ts             CoordinatorAgent — workflow orchestration
 ├── wave-controller.ts         WaveController — multi-wave analysis driver
 └── agents/                    Intelligent agent implementations
     ├── git-history-agent.ts

@@ -6,17 +6,15 @@
  * the field allowlist owned by other writers (state-machine subscriber's
  * user-control fields: pause flags + debug flags + llmState).
  *
- * The helper is invoked by workflow-runner.ts immediately before
- * `process.exit()` in BOTH the success and failure paths of the
- * wave-analysis branch. This is the "single-writer terminal-state"
+ * The helper is invoked by run-wave-analysis.ts on the success, failure and
+ * cancel paths. This is the "single-writer terminal-state"
  * remediation prescribed by RESEARCH §2 fix #1.
  *
  * Why this exists:
  *
  * The state-machine subscriber writes the progress file on every transition,
  * but `dispatch({type:'complete'})` may throw InvalidTransitionError when
- * the state machine has drifted (which the existing catch silently swallows
- * in workflow-runner.ts:480 + 506). When that happens, NO terminal-state
+ * the state machine has drifted (which the existing catch silently swallows). When that happens, NO terminal-state
  * write ever fires and the dashboard reads `status: 'running'` from a stale
  * file long after the process has exited (the failure mode captured in
  * 42-02-VERIFY-FAIL.md at 12:35:07Z — process gone, file still 'running'

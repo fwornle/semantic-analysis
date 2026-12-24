@@ -356,7 +356,7 @@ ${docSection}${sessionSection}
    - Be self-contained (understandable without reading the source)
 
    GOOD observations (follow this style):
-   - "BatchScheduler uses a DAG-based execution model with topological sort in batch-analysis.yaml steps, each step declaring explicit depends_on edges"
+   - "OperatorResults in kg-operators.ts records a count and a duration per operator (conv, aggr, embed, dedup, pred, merge), so each pass reports what it changed"
    - "PersistenceAgent.mapEntityToSharedMemory() pre-populates ontology metadata fields (entityType, metadata.ontologyClass) to prevent redundant LLM re-classification"
    - "WaveController.runWithConcurrency() implements work-stealing via shared nextIndex counter, allowing idle workers to pull tasks immediately"
 
@@ -629,7 +629,7 @@ Generate exactly ${needed} specific observation(s) about this sub-component. Eac
 - Be a complete, self-contained sentence
 
 GOOD examples:
-- "BatchScheduler uses a DAG-based execution model with topological sort in batch-analysis.yaml steps"
+- "OperatorResults in kg-operators.ts records a count and a duration for each of the six operators"
 - "PersistenceAgent.mapEntityToSharedMemory() pre-populates ontology metadata to prevent re-classification"
 
 Return a JSON array of strings, e.g. ["observation 1", "observation 2"]`;

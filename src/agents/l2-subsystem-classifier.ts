@@ -60,7 +60,7 @@ export const L2_KEYWORD_MAP: Record<string, L2Entry> = {
   },
   BatchSemanticAnalysis: {
     parent: 'Component',
-    keywords: ['semanticanalysis', 'batch semantic', 'wave-analysis', 'batch-analysis'],
+    keywords: ['semanticanalysis', 'batch semantic', 'wave-analysis'],
   },
   RapidLlmProxy: {
     parent: 'Component',

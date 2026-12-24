@@ -120,7 +120,7 @@ The workflow health indicator shows:
 ### Start Workflow
 ```bash
 POST /api/ukb/start
-Body: { "workflowName": "complete-analysis", "team": "coding" }
+Body: { "workflowName": "wave-analysis", "team": "coding" }
 ```
 
 ### Check Status

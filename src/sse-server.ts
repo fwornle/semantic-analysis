@@ -13,7 +13,7 @@ import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { createKmCoreRouter, GraphKMStore, type GraphKMStoreOptions } from "@fwornle/km-core";
 import { createServer } from "./server.js";
 import { log, logError } from "./logging.js";
-import { setServerInstance, handleToolCall, TOOLS } from "./tools.js";
+import { handleToolCall, TOOLS } from "./tools.js";
 import { createSSEBroadcaster } from "./workflow-sse-broadcaster.js";
 import { subscribe, getState } from "./workflow-state-machine.js";
 import { dataPaths, localKbLayout, repositoryRoot } from "./data-paths.js";
@@ -318,7 +318,6 @@ app.get('/sse', async (_req: Request, res: Response) => {
     await server.connect(transport);
 
     // Set the server instance for tools to send progress updates
-    setServerInstance(server);
 
     log(`Established SSE stream with session ID: ${sessionId}`, "info");
   } catch (error) {

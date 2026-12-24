@@ -76,7 +76,7 @@ Executes predefined analysis workflows.
 
 **Parameters**:
 - `workflow_name`: Workflow to execute (string)
-  - Options: "complete-analysis", "incremental-analysis", "conversation-analysis", "repository-analysis", "technology-research"
+  - Options: "wave-analysis"
 - `parameters`: Workflow parameters (object, optional)
 
 **Returns**: Workflow execution results

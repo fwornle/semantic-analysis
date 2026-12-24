@@ -3562,7 +3562,7 @@ SemanticAnalysisAgent --> InsightGenerationAgent
       });
     }
 
-    // NEW ENTITY GENERATION: For complete-analysis workflow, entityInfo doesn't exist yet.
+    // NEW ENTITY GENERATION: entityInfo doesn't exist yet.
     // Generate content from patterns + analysis data. This is the PRIMARY path for new entities.
     if (patternCatalog?.patterns && patternCatalog.patterns.length > 0) {
       log(`NEW ENTITY GENERATION: Creating content from ${patternCatalog.patterns.length} patterns`, 'info');

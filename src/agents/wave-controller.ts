@@ -1,7 +1,7 @@
 /**
  * WaveController - Hierarchical Wave Orchestration Engine
  *
- * Replaces the flat batch-analysis DAG with sequential wave execution:
+ * Sequential wave execution:
  *   Wave 1: L0 Project + L1 Component entities (manifest-driven)
  *   Wave 2: L2 SubComponent entities (manifest seeded + code discovery)
  *   Wave 3: L3 Detail entities (pure code discovery)
