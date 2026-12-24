@@ -6,6 +6,7 @@ import { SemanticAnalyzer } from './semantic-analyzer.js';
 import { isMockLLMEnabled, getMockDelay } from '../mock/llm-mock-service.js';
 import { createLLMWithProcess } from './llm-with-process.js';
 import type { AnalyzeEntityCodeInput, AnalyzeEntityCodeResult, AnalysisArtifacts, EntityTraceData } from '../types/wave-types.js';
+import { excerptFor } from '../utils/evidence-files.js';
 
 export interface CodeFile {
   path: string;
@@ -1912,12 +1913,7 @@ Extract and respond with JSON:
       try {
         const absolutePath = path.resolve(this.repositoryPath, filePath);
         const content = fs.readFileSync(absolutePath, 'utf-8');
-        const lines = content.split('\n');
-        const truncated = lines.slice(0, 300).join('\n');
-        fileContents.push({
-          path: filePath,
-          content: truncated + (lines.length > 300 ? '\n// ... truncated ...' : ''),
-        });
+        fileContents.push({ path: filePath, content: excerptFor(content, input.entityName, 300) });
       } catch {
         log(`[SemanticAnalysisAgent] Could not read file: ${filePath}`, 'warning');
       }
@@ -1969,7 +1965,7 @@ Analyze this code component and produce a JSON response with:
 5. "evidenceGap" - Boolean. Set TRUE when the code files above do NOT implement or reference "${input.entityName}" — i.e. you would have to infer the component from its parent/sibling descriptions or from thematically similar code in unrelated files. Set FALSE only when the supplied code actually contains this component.
 6. "evidenceGapReason" - One sentence naming what is missing, when evidenceGap is true. Omit otherwise.
 
-Setting evidenceGap TRUE is a correct and useful answer, not a failure. File retrieval selects candidates by FILENAME substring, so it routinely hands you a parent component's general neighbourhood rather than this entity's implementation. Saying so stops a confident document being built on inference; guessing does not.
+Setting evidenceGap TRUE is a correct and useful answer, not a failure. File retrieval ranks files by name and always returns something, so it can hand you a parent component's general neighbourhood rather than this entity's implementation. Saying so stops a confident document being built on inference; guessing does not.
 
 Respond ONLY with a JSON object. Do not include markdown fences or any text outside the JSON.`;
 

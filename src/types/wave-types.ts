@@ -114,11 +114,10 @@ export interface AnalyzeEntityCodeResult {
    * True when the supplied code files do not implement or reference the entity,
    * so any analysis of it would be inference from parent/sibling context.
    *
-   * File retrieval matches candidates by FILENAME substring against the entity
-   * name plus its PARENT's keywords (wave-controller getComponentFiles), so an
-   * entity whose name appears in no path silently receives its parent's general
-   * neighbourhood instead. Retrieval cannot fail — it always returns something —
-   * so this flag is the only signal that what came back is unrelated.
+   * File retrieval ranks files by name (utils/evidence-files.ts), so an entity
+   * that exists in no file still receives its parent's general neighbourhood.
+   * Retrieval always returns something, so this flag is the only signal that
+   * what came back is unrelated.
    */
   evidenceGap?: boolean;
   /** One sentence naming what is missing, when evidenceGap is true. */
@@ -318,6 +317,8 @@ export interface Wave2Input {
   l1Entity: KGEntity;
   /** Source files scoped to this L1 component via code-graph-rag query */
   componentFiles: string[];
+  /** Evidence files for one entity by name, best first. Without it the list above is used. */
+  filesFor?: (entityName: string) => Promise<string[]>;
   /** Keywords from the manifest entry for this component (used for CGR scoping) */
   componentKeywords: string[];
   /** Pre-defined L2 children from the component manifest (may be extended by discovery) */
@@ -349,6 +350,8 @@ export interface Wave3Input {
   l1Entity: KGEntity;
   /** Source files relevant to this L2 sub-component via code-graph-rag query */
   scopedFiles: string[];
+  /** Evidence files for one entity by name, best first. Without it the list above is used. */
+  filesFor?: (entityName: string) => Promise<string[]>;
   /** L3 children suggested by Wave 2 agent -- used as discovery seeds, not authoritative */
   suggestedChildren?: ChildManifestEntry[];
   /**

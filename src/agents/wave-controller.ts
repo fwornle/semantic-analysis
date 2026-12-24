@@ -16,6 +16,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
+import type { CodeGraphAgent } from './code-graph-agent.js';
 import { log } from '../logging.js';
 import { dataPaths } from '../data-paths.js';
 import { loadComponentManifest, flattenManifestEntries, writeManifestDiscoveries } from '../types/component-manifest.js';
@@ -1835,6 +1836,7 @@ export class WaveController {
           const wave2Input: Wave2Input = {
             l1Entity,
             componentFiles,
+            filesFor: (name) => this.getComponentFiles(name, componentKeywords),
             componentKeywords,
             manifestChildren: childEntries,
             docContext: this.formatDocContext(),
@@ -1975,7 +1977,7 @@ export class WaveController {
           const l1Keywords = l1Component?.keywords ?? [];
           const scopedFiles = await this.getComponentFiles(
             l2Entity.name,
-            [l2Entity.name.toLowerCase(), ...l1Keywords],
+            l1Keywords,
           );
 
           // Pass suggested L3 children from Wave 2 for this L2 entity
@@ -1994,6 +1996,7 @@ export class WaveController {
               level: 1,
             },
             scopedFiles,
+            filesFor: (name) => this.getComponentFiles(name, l1Keywords),
             suggestedChildren,
             docContext: this.formatDocContext(),
             sessionFacts: this.sessionFacts?.subtreeForName(l2Entity.name) ?? [],
@@ -3039,10 +3042,9 @@ export class WaveController {
 
           // FIX 1 — refuse to document an entity whose evidence does not
           // describe it. The analyser sets this when the files it was handed do
-          // not implement the entity, which happens routinely because retrieval
-          // matches FILENAME substrings against the entity name plus its
-          // PARENT's keywords: an entity whose name appears in no path quietly
-          // receives its parent's neighbourhood instead.
+          // not implement the entity: retrieval ranks files by name and always
+          // returns something, so an entity that exists in no file receives its
+          // parent's neighbourhood instead.
           //
           // Before this gate the signal existed only as prose inside an
           // observation, so wave 4 consumed it as knowledge and produced a
@@ -3732,28 +3734,23 @@ export class WaveController {
     };
   }
 
+  /** Reads the code graph once per run rather than once per lookup. */
+  private evidenceGraph: Promise<CodeGraphAgent> | null = null;
+
   /**
-   * Get component files via code-graph-rag Cypher queries.
-   * Uses Memgraph's File nodes to find files associated with a component.
-   * Gracefully falls back to empty array if CGR is unavailable.
+   * Source files that are evidence for an entity, best first. Empty when the
+   * code graph is unavailable.
    */
-  private async getComponentFiles(componentName: string, keywords: string[]): Promise<string[]> {
+  private async getComponentFiles(entityName: string, keywords: string[]): Promise<string[]> {
     try {
-      const { CodeGraphAgent } = await import('./code-graph-agent.js');
-      const cgrAgent = new CodeGraphAgent();
-
-      // Build a Cypher query to find files related to this component by name/keywords
-      const cypher = `MATCH (f:File) WHERE toLower(f.file_path) CONTAINS toLower('${componentName}') OR ANY(k IN ['${keywords.join("','")}'] WHERE toLower(f.file_path) CONTAINS toLower(k)) RETURN f.file_path AS path LIMIT 50`;
-
-      const result = await cgrAgent.runCypherQuery(cypher);
-      const files = Array.isArray(result)
-        ? result.map((r: Record<string, string>) => r.path).filter(Boolean)
-        : [];
-
-      log(`[WaveController] CGR found ${files.length} files for ${componentName}`, 'info');
+      this.evidenceGraph ??= import('./code-graph-agent.js').then((m) => new m.CodeGraphAgent());
+      // The graph can be older than the checkout and still list deleted files.
+      const files = (await this.evidenceGraph).evidenceFiles(entityName, keywords)
+        .filter((f) => fs.existsSync(path.resolve(this.repositoryPath, f)));
+      log(`[WaveController] ${files.length} evidence files for ${entityName}: ${files.slice(0, 3).join(', ')}`, 'info');
       return files;
     } catch (error) {
-      log(`[WaveController] CGR query failed for ${componentName}, falling back to empty file list`, 'warning', {
+      log(`[WaveController] Evidence lookup failed for ${entityName}, falling back to empty file list`, 'warning', {
         error: error instanceof Error ? error.message : String(error),
       });
       return [];

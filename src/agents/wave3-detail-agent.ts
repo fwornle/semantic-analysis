@@ -22,6 +22,7 @@ import { createLLMWithProcess, LLMMetricsTracker } from './llm-with-process.js';
 import { PROCESS_TAGS } from './process-tags.js';
 import { parseLlmJson } from '../utils/parse-llm-json.js';
 import { formatSessionFacts, preserveUnreproducibleEvidence } from '../knowledge/session-facts.js';
+import { isUnproven, withParentFiles } from '../utils/evidence-files.js';
 
 // Phase 42.2 Plan 02 Gap 2 — process-tag for token-usage attribution.
 // Wave3 discover + observation-retry share this tag (forensics §2.1 row 6-7).
@@ -175,12 +176,16 @@ export class Wave3DetailAgent {
     // record scoped to it.
     const sessionBlock = formatSessionFacts(input.sessionFacts ?? []);
 
+    // Details nothing shows to exist; dropped below instead of being stored.
+    const unproven = new Map<string, string>();
+
     // Enrich each L3 entity via CGR + SemanticAnalysisAgent (per-entity, fresh instance)
     if (!isMockLLMEnabled(this.repositoryPath)) {
       for (const entity of l3Entities) {
         // CGR integration: query code graph for entity details + deep call graph
         let cgrPrompt = '';
         let hadCgrEvidence = false;
+        let graphSymbols: string[] = [];
         if (this.cgrCache?.isAvailable() && this.cgrBuilder) {
           try {
             const details = await this.cgrCache.queryEntityDetails(entity.name, input.scopedFiles);
@@ -203,6 +208,7 @@ export class Wave3DetailAgent {
 
             cgrPrompt = this.cgrBuilder.formatForLLMPrompt(details, callGraph);
             hadCgrEvidence = this.cgrBuilder.hasEvidence(details.entities);
+            graphSymbols = details.entities.map((e) => e.name);
 
             if (!hadCgrEvidence && (entity.level ?? 0) >= 2) {
               (entity as any)._noCgrEvidence = true;
@@ -218,7 +224,7 @@ export class Wave3DetailAgent {
           const analysisInput: AnalyzeEntityCodeInput = {
             entityName: entity.name,
             entityType: entity.type,
-            codeFiles: input.scopedFiles,
+            codeFiles: withParentFiles((await input.filesFor?.(entity.name)) ?? [], input.scopedFiles),
             parentContext: input.l2Entity.observations,
             analysisDepth: 'deep',
             cgrContext: cgrPrompt || undefined,
@@ -246,6 +252,9 @@ export class Wave3DetailAgent {
                 : {}),
             };
           }
+          if (isUnproven(analysisResult.evidenceGap === true, entity.name, graphSymbols)) {
+            unproven.set(entity.name, analysisResult.evidenceGapReason ?? 'supplied files do not implement it');
+          }
           (entity as any)._traceData = [analysisResult.traceData];
           log(`[Wave3] Enriched entity ${entity.name} via SemanticAnalysisAgent (${taggedObs.length} observations, CGR context: ${!!cgrPrompt})`, 'info');
         } catch (err) {
@@ -257,6 +266,14 @@ export class Wave3DetailAgent {
 
     // Phase: sem_entity_transform — building final entities and relationships
     if (onPhase) await onPhase('sem_entity_transform');
+
+    // A detail is only a name the model proposed until the code confirms it.
+    // Storing an unconfirmed one puts a component that does not exist into the
+    // knowledge base; a stored detail of that name keeps what it already says.
+    for (const [name, reason] of unproven) {
+      log(`[Wave3Agent] Not storing ${name}: no code evidence — ${reason}`, 'warning');
+    }
+    l3Entities = l3Entities.filter((e) => !unproven.has(e.name));
 
     // Build parent-child relationships
     const relationships = this.buildRelationships(l3Entities, input.l2Entity);
