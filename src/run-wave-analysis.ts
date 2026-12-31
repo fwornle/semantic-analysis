@@ -10,7 +10,7 @@
  *
  * The run used to be spawned as a separate process that opened its own GraphKMStore, so from the Plan 44-12 cutover
  * (2026-06-04) onward every wave-analysis run died one second in with
- * "Database failed to open". The failures are visible in .data/workflow-exit.log:
+ * "Database failed to open". Its workflow-exit.log showed:
  * exit 1 on 2026-07-01, twice on 2026-08-27, and again on 2026-09-07. The last
  * green run, 2026-06-10, was the one that happened to start while nothing else
  * held the lock.
@@ -33,6 +33,7 @@ import {
 } from './workflow-state-machine.js';
 import { writeTerminalState } from './workflow-runner-terminal-write.js';
 import { writeRunConfig, type RunConfig } from './run-config.js';
+import { workflowDir } from './data-paths.js';
 
 export interface RunWaveAnalysisOptions {
   /** Absolute path to the repository being analyzed. */
@@ -84,7 +85,7 @@ function readProgressSnapshot(progressFile: string): Record<string, unknown> | n
 }
 
 /**
- * Save a completed run's trace data to .data/trace-history/ for historical
+ * Save a completed run's trace data to trace-history/ (workflowDir()) for historical
  * comparison, keeping only the last 10 files.
  *
  * Lives with the run so the dashboard's History tab has a trace for every run.
@@ -142,7 +143,7 @@ export function saveTraceHistory(
       stepsDetail,
     };
 
-    const traceDir = path.join(repositoryPath, '.data', 'trace-history');
+    const traceDir = path.join(workflowDir(repositoryPath), 'trace-history');
     if (!fs.existsSync(traceDir)) {
       fs.mkdirSync(traceDir, { recursive: true });
     }

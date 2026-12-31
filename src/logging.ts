@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as fsp from 'fs/promises';
 import * as path from 'path';
+import { logsDir } from './data-paths.js';
 
 export type LogLevel = "debug" | "info" | "warning" | "error";
 
@@ -22,12 +23,10 @@ const FLUSH_INTERVAL_MS = 100; // Flush every 100ms
 const MAX_BUFFER_SIZE = 50; // Flush when buffer has 50 entries
 
 export function setupLogging(): void {
-  // Use CODING_REPO/.data/logs/ for a stable, centralized log location.
-  // Falls back to CWD only if CODING_REPO is not set.
+  // One place for every process, whatever its working directory (logsDir()).
   // Previously used process.cwd() which scattered logs/ directories into
   // whatever project the agent happened to be working in.
-  const baseDir = process.env.CODING_REPO || process.cwd();
-  logDir = path.join(baseDir, ".data", "logs");
+  logDir = logsDir();
   if (!fs.existsSync(logDir)) {
     fs.mkdirSync(logDir, { recursive: true });
   }

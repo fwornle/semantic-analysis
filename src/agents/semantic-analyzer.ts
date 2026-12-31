@@ -5,13 +5,14 @@ import { fileURLToPath } from "url";
 import { spawn } from "child_process";
 import { isMockLLMEnabled, mockSemanticAnalysis, getLLMMode, type LLMMode } from "../mock/llm-mock-service.js";
 import { llmWithProcessComplete } from "./llm-with-process.js";
+import { logsDir } from '../data-paths.js';
 
 // ES module compatible __dirname
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // Debug logging function that writes to file (persists when stdio is discarded)
-const SEMANTIC_DEBUG_LOG_PATH = path.join(process.cwd(), '.data', 'semantic-analyzer-debug.log');
+const SEMANTIC_DEBUG_LOG_PATH = path.join(logsDir(), 'semantic-analyzer-debug.log');
 function semanticDebugLog(message: string, data?: any): void {
   try {
     const timestamp = new Date().toISOString();

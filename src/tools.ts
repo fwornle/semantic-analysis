@@ -15,7 +15,7 @@ import { CodeGraphAgent } from "./agents/code-graph-agent.js";
 import { createKmCoreAdapter, type KmCoreAdapter } from "./storage/km-core-adapter.js";
 import { acquireKmStore, type AcquiredStore } from "./storage/km-store-host.js";
 import { requireTenant } from "./scope.js";
-import { repositoryRoot } from "./data-paths.js";
+import { graphifyOutDir, repositoryRoot, workflowDir } from "./data-paths.js";
 import { cleanupEntityFiles as cleanupEntityFilesViaAdapter } from "./storage/legacy-consumer-helpers.js";
 import {
   OntologyConfigManager,
@@ -31,7 +31,7 @@ import {
 import { OntologyRegistry } from "@fwornle/km-core";
 import { OntologyValidator } from "./ontology/OntologyValidator.js";
 import fs from "fs/promises";
-import { mkdirSync, writeFileSync, existsSync, readFileSync, readdirSync } from "fs";
+import { mkdirSync, writeFileSync, existsSync, readFileSync } from "fs";
 import path from "path";
 import { getState } from './workflow-state-machine.js';
 import { proposeOntologyClasses } from './storage/ontology-proposals.js';
@@ -906,7 +906,7 @@ async function handleExecuteWorkflow(args: any): Promise<any> {
           `**Host:** ${obsApiUrl}`,
           '',
           'Runs inside obs-api because it owns the km-core store.',
-          'Progress: `.data/workflow-progress.json`, `semantic workflow status`,',
+          'Progress: the dashboard, `semantic workflow status`,',
           `or GET /api/workflows/${workflow_name}/status on obs-api.`,
         ].join('\n'),
       }],
@@ -985,31 +985,10 @@ function detectCrashedWorkflow(progressData: any, repositoryPath: string): any {
       lastUpdate: progressData.lastUpdate
     });
 
-    // Check for log file with crash details
-    let crashDetails = `Process ${pid} is no longer running.`;
-    const logsDir = path.join(repositoryPath, '.data', 'workflow-logs');
-    const workflowId = progressData.workflowId || progressData.executionId;
-
-    if (workflowId) {
-      const logFilePath = path.join(logsDir, `wf_${workflowId.replace(/[^a-zA-Z0-9_-]/g, '_')}.log`);
-      try {
-        // Try to find log file by workflow ID pattern
-        const logFiles = readdirSync(logsDir).filter((f: string) => f.includes('wf_'));
-        if (logFiles.length > 0) {
-          const latestLog = path.join(logsDir, logFiles[logFiles.length - 1]);
-          const logContent = readFileSync(latestLog, 'utf-8');
-          const lastLines = logContent.split('\n').slice(-20).join('\n');
-          if (lastLines.includes('EXCEPTION') || lastLines.includes('Error') || lastLines.includes('MEMORY')) {
-            crashDetails += `\n\nLast log entries from ${path.basename(latestLog)}:\n${lastLines}`;
-          }
-        }
-      } catch {
-        // Log file may not exist
-      }
-    }
+    const crashDetails = `Process ${pid} is no longer running.`;
 
     // Update progress file to mark as crashed
-    const progressFilePath = path.join(repositoryPath, '.data', 'workflow-progress.json');
+    const progressFilePath = path.join(workflowDir(repositoryPath), 'workflow-progress.json');
     const updatedProgress = {
       ...progressData,
       status: 'failed',
@@ -1091,7 +1070,7 @@ async function handleGetWorkflowStatus(args: any): Promise<any> {
     repoPath = path.resolve(repoPath);
   }
 
-  const progressFilePath = path.join(repoPath, '.data', 'workflow-progress.json');
+  const progressFilePath = path.join(workflowDir(repoPath), 'workflow-progress.json');
 
   // Read progress file directly
   try {
@@ -2933,7 +2912,7 @@ ${nlResult.results.length > 0
 
 **The graphify code graph is missing or unreadable.**
 
-Expected at \`.data/graphify/graphify-out/graph.json\`. Build or refresh it with:
+Expected at \`${path.join(graphifyOutDir(), 'graph.json')}\`. Build or refresh it with:
 
 \`\`\`bash
 graphify update

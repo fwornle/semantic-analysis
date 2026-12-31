@@ -1689,7 +1689,7 @@ export class WaveController {
             contentChanges: summary.totalEntities > 0,
           },
         );
-        log('[WaveController] Workflow report saved to .data/workflow-reports/', 'info');
+        log('[WaveController] Workflow report saved to workflow-reports/', 'info');
       } catch (e) {
         log('[WaveController] Failed to save workflow report (non-fatal)', 'warning', {
           error: e instanceof Error ? e.message : String(e),

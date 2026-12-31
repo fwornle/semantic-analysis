@@ -5,7 +5,7 @@
  * Embeddings are expensive to generate, so this cache persists across process restarts.
  *
  * Features:
- * - Disk persistence at `.data/entity-embeddings.json`
+ * - Disk persistence at `entity-embeddings.json` (workflowDir())
  * - 7-day TTL (configurable)
  * - Content hash-based invalidation
  * - Debounced writes to avoid excessive disk I/O
@@ -15,6 +15,7 @@ import * as fs from "fs";
 import * as path from "path";
 import * as crypto from "crypto";
 import { log } from "../logging.js";
+import { workflowDir } from '../data-paths.js';
 
 export interface CachedEmbedding {
   embedding: number[];
@@ -25,7 +26,7 @@ export interface CachedEmbedding {
 }
 
 export interface EmbeddingCacheConfig {
-  cachePath?: string;           // Default: `.data/entity-embeddings.json`
+  cachePath?: string;           // Default: `entity-embeddings.json` in workflowDir()
   ttlMs?: number;               // Default: 7 days
   writeDebounceMs?: number;     // Default: 5000ms
   maxEntries?: number;          // Default: 10000
@@ -52,8 +53,7 @@ export class EmbeddingCache {
   private isInitialized: boolean = false;
 
   constructor(config?: EmbeddingCacheConfig) {
-    const defaultDataDir = process.env.DATA_DIR || path.join(process.cwd(), ".data");
-    this.cachePath = config?.cachePath || path.join(defaultDataDir, "entity-embeddings.json");
+    this.cachePath = config?.cachePath || path.join(process.env.DATA_DIR || workflowDir(), "entity-embeddings.json");
     this.ttlMs = config?.ttlMs || 7 * 24 * 60 * 60 * 1000; // 7 days
     this.writeDebounceMs = config?.writeDebounceMs || 5000;
     this.maxEntries = config?.maxEntries || 10000;

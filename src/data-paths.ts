@@ -21,6 +21,8 @@
  * opening an empty graph somewhere else.
  */
 
+import { existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -55,6 +57,12 @@ export interface DataPaths {
    * of `KM_DOLT_URL`; km-core never reads the environment.
    */
   doltConnection(database: string): DoltConnection;
+  /** Logs of this machine's processes — NOT tracked. */
+  logsDir(): string;
+  /** The knowledge-base workflow's progress, reports, traces and checkpoints — NOT tracked. */
+  workflowDir(): string;
+  /** A rebuildable cache folder, e.g. `graphify` — NOT tracked. */
+  cacheDir(name: string): string;
   /** Create the root and its three subtrees, plus the var/ .gitignore. */
   ensureDataHome(): string;
   explain(): Record<string, unknown>;
@@ -122,6 +130,36 @@ export async function dataPaths(repositoryPath?: string): Promise<DataPaths> {
   }
   cached = impl;
   return impl;
+}
+
+/**
+ * The same helper without a promise, for constructors and module scope. Null when
+ * `root` is not a coding checkout (another project's repo, a test's temp folder):
+ * that repo then keeps these files in its own `.data/`.
+ */
+function dataPathsAt(root: string): DataPaths | null {
+  const file = path.join(root, 'lib', 'paths', 'data-home.cjs');
+  return existsSync(file) ? (createRequire(import.meta.url)(file) as DataPaths) : null;
+}
+
+/** Where a workflow run on `repositoryPath` keeps its files (progress, reports, traces). */
+export function workflowDir(repositoryPath?: string): string {
+  const root = repositoryRoot(repositoryPath);
+  return dataPathsAt(root)?.workflowDir() ?? path.join(root, '.data');
+}
+
+/** Where this package's logs go. */
+export function logsDir(): string {
+  const root = repositoryRoot();
+  return dataPathsAt(root)?.logsDir() ?? path.join(root, '.data', 'logs');
+}
+
+/** The code graph coding's re-index writes, unless `GRAPHIFY_OUT` says otherwise. */
+export function graphifyOutDir(): string {
+  if (process.env.GRAPHIFY_OUT) return process.env.GRAPHIFY_OUT;
+  const root = repositoryRoot();
+  const cache = dataPathsAt(root)?.cacheDir('graphify') ?? path.join(root, '.data', 'graphify');
+  return path.join(cache, 'graphify-out');
 }
 
 /** Test seam: drop the cached module so a suite can point at a different root. */

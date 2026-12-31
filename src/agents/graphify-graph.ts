@@ -15,6 +15,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { log } from '../logging.js';
+import { graphifyOutDir } from '../data-paths.js';
 
 /** A raw graphify node (NetworkX node-link). */
 export interface GraphNode {
@@ -96,18 +97,10 @@ export class GraphifyGraph {
   /**
    * Resolve the graph.json path:
    *   GRAPHIFY_OUT/graph.json  (if GRAPHIFY_OUT set)
-   *   else ${CODING_REPO|CODING_TOOLS_PATH|CODING_ROOT}/.data/graphify/graphify-out/graph.json
-   *   else /coding/.data/graphify/graphify-out/graph.json
+   *   else var/cache/graphify/graphify-out/graph.json in coding's data home
    */
   static resolveGraphPath(): string {
-    if (process.env.GRAPHIFY_OUT) {
-      return path.join(process.env.GRAPHIFY_OUT, 'graph.json');
-    }
-    const root = process.env.CODING_REPO || process.env.CODING_TOOLS_PATH || process.env.CODING_ROOT;
-    if (root) {
-      return path.join(root, '.data/graphify/graphify-out/graph.json');
-    }
-    return '/coding/.data/graphify/graphify-out/graph.json';
+    return path.join(graphifyOutDir(), 'graph.json');
   }
 
   /** Path currently used for the graph (for diagnostics). */

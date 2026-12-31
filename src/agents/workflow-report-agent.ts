@@ -4,12 +4,13 @@
  * Generates detailed markdown reports for each workflow execution
  * showing inputs, outputs, and decisions made at each stage.
  *
- * Reports are stored in: .data/workflow-reports/
+ * Reports are stored in: workflow-reports/ (workflowDir())
  */
 
 import * as fs from 'fs';
 import * as path from 'path';
 import { log } from '../logging.js';
+import { workflowDir } from '../data-paths.js';
 
 export interface StepReport {
   stepName: string;
@@ -58,7 +59,7 @@ export class WorkflowReportAgent {
   private currentReport: WorkflowReport | null = null;
 
   constructor(repositoryPath: string = '.') {
-    this.reportsDir = path.join(repositoryPath, '.data', 'workflow-reports');
+    this.reportsDir = path.join(workflowDir(repositoryPath), 'workflow-reports');
     this.ensureReportsDirectory();
   }
 

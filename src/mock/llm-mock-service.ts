@@ -8,6 +8,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { log } from '../logging.js';
+import { workflowDir } from '../data-paths.js';
 
 // LLM mode types
 export type LLMMode = 'mock' | 'local' | 'public';
@@ -57,7 +58,7 @@ export function isMockLLMEnabled(repositoryPath: string): boolean {
   try {
     // In Docker, use CODING_ROOT if available; otherwise use provided path
     const effectivePath = process.env.CODING_ROOT || repositoryPath;
-    const progressPath = path.join(effectivePath, '.data', 'workflow-progress.json');
+    const progressPath = path.join(workflowDir(effectivePath), 'workflow-progress.json');
     if (!fs.existsSync(progressPath)) return false;
 
     const progress = JSON.parse(fs.readFileSync(progressPath, 'utf8'));
@@ -75,7 +76,7 @@ export function getLLMMode(repositoryPath: string, agentId?: string): LLMMode {
   try {
     // In Docker, use CODING_ROOT if available; otherwise use provided path
     const effectivePath = process.env.CODING_ROOT || repositoryPath;
-    const progressPath = path.join(effectivePath, '.data', 'workflow-progress.json');
+    const progressPath = path.join(workflowDir(effectivePath), 'workflow-progress.json');
 
     if (!fs.existsSync(progressPath)) {
       return 'public';  // Default mode
@@ -115,7 +116,7 @@ export function getLLMMode(repositoryPath: string, agentId?: string): LLMMode {
 export function getLLMState(repositoryPath: string): LLMState {
   try {
     const effectivePath = process.env.CODING_ROOT || repositoryPath;
-    const progressPath = path.join(effectivePath, '.data', 'workflow-progress.json');
+    const progressPath = path.join(workflowDir(effectivePath), 'workflow-progress.json');
 
     if (!fs.existsSync(progressPath)) {
       return { globalMode: 'public', perAgentOverrides: {} };
@@ -151,7 +152,7 @@ export function getLLMState(repositoryPath: string): LLMState {
 export function setGlobalLLMMode(repositoryPath: string, mode: LLMMode): void {
   try {
     const effectivePath = process.env.CODING_ROOT || repositoryPath;
-    const progressPath = path.join(effectivePath, '.data', 'workflow-progress.json');
+    const progressPath = path.join(workflowDir(effectivePath), 'workflow-progress.json');
 
     let progress: Record<string, any> = {};
     if (fs.existsSync(progressPath)) {
@@ -181,7 +182,7 @@ export function setGlobalLLMMode(repositoryPath: string, mode: LLMMode): void {
 export function setAgentLLMMode(repositoryPath: string, agentId: string, mode: LLMMode): void {
   try {
     const effectivePath = process.env.CODING_ROOT || repositoryPath;
-    const progressPath = path.join(effectivePath, '.data', 'workflow-progress.json');
+    const progressPath = path.join(workflowDir(effectivePath), 'workflow-progress.json');
 
     let progress: Record<string, any> = {};
     if (fs.existsSync(progressPath)) {
@@ -212,7 +213,7 @@ export function setAgentLLMMode(repositoryPath: string, agentId: string, mode: L
 export function clearAgentLLMOverride(repositoryPath: string, agentId: string): void {
   try {
     const effectivePath = process.env.CODING_ROOT || repositoryPath;
-    const progressPath = path.join(effectivePath, '.data', 'workflow-progress.json');
+    const progressPath = path.join(workflowDir(effectivePath), 'workflow-progress.json');
 
     if (!fs.existsSync(progressPath)) return;
 
@@ -238,7 +239,7 @@ export function getMockDelay(repositoryPath: string): number {
     // In Docker, use CODING_ROOT if available; otherwise use provided path
     const effectivePath = process.env.CODING_ROOT || repositoryPath;
     // Check if progress file has an override
-    const progressPath = path.join(effectivePath, '.data', 'workflow-progress.json');
+    const progressPath = path.join(workflowDir(effectivePath), 'workflow-progress.json');
     if (fs.existsSync(progressPath)) {
       const progress = JSON.parse(fs.readFileSync(progressPath, 'utf8'));
       if (progress.mockLLMDelay !== undefined && progress.mockLLMDelay !== null) {

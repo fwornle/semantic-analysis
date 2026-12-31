@@ -4,7 +4,7 @@
  * Manages workflow checkpoints in a separate file that's NOT git-tracked.
  * This prevents meaningless timestamp-only updates to the main knowledge export JSON.
  *
- * Checkpoints stored: .data/workflow-checkpoints.json (gitignored)
+ * Checkpoints stored: workflow-checkpoints.json (workflowDir())
  * - lastVibeAnalysis: When vibe/LSL analysis was last run
  * - lastGitAnalysis: When git commit analysis was last run
  * - lastSuccessfulWorkflowCompletion: When a full workflow completed successfully
@@ -14,6 +14,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
 import { log } from '../logging.js';
+import { workflowDir } from '../data-paths.js';
 
 // Derive the coding repo root from this file's location
 const __filename = fileURLToPath(import.meta.url);
@@ -42,7 +43,7 @@ export class CheckpointManager {
   constructor(repositoryPath: string, team: string = 'coding') {
     this.repositoryPath = repositoryPath;
     this.team = team;
-    this.checkpointPath = path.join(repositoryPath, '.data', 'workflow-checkpoints.json');
+    this.checkpointPath = path.join(workflowDir(repositoryPath), 'workflow-checkpoints.json');
   }
 
   /**

@@ -17,14 +17,13 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import * as fs from "fs";
 import * as path from "path";
+import { logsDir } from './data-paths.js';
 
 const SSE_SERVER_URL = process.env.SEMANTIC_ANALYSIS_SSE_URL || 'http://localhost:3848';
 const PROXY_NAME = 'semantic-analysis';
 
 // Persistent file logging for diagnostics
-const LOG_DIR = process.env.CODING_REPO
-  ? path.join(process.env.CODING_REPO, '.data', 'logs')
-  : path.join(process.cwd(), '.data', 'logs');
+const LOG_DIR = logsDir();
 
 try { fs.mkdirSync(LOG_DIR, { recursive: true }); } catch {}
 
