@@ -51,7 +51,7 @@ void HIERARCHY_ROOTS;
 // Phase 57 Plan 04 D-10 — L2 refinement helpers.
 //
 // The refinement step turns a generic L1 classification (Component / SubComponent
-// / Detail) into a more specific L2 class declared in `.data/ontologies/
+// / Detail) into a more specific L2 class declared in `config/ontologies/
 // coding.lower.json` (LiveLoggingSystem, ConstraintMonitor, OnlineObservation,
 // ...). When the LLM declines all L2 options OR the lower-onto file is absent
 // from disk, we fall back to the L1 parent — no forced L2 classification, no
@@ -293,11 +293,11 @@ export class OntologyClassificationAgent {
         enabled: true,
         upperOntologyPath: path.join(
           this.basePath,
-          '.data/ontologies/development-knowledge-ontology.json'
+          'config/ontologies/development-knowledge-ontology.json'
         ),
         lowerOntologyPath: path.join(
           this.basePath,
-          `.data/ontologies/lower/${this.team}-ontology.json`
+          `config/ontologies/lower/${this.team}-ontology.json`
         ),
         team: this.team,
         validation: {
@@ -334,12 +334,12 @@ export class OntologyClassificationAgent {
       await this.configManager.initialize();
 
       // Phase 42-03: construct km-core's OntologyRegistry directly. It does a
-      // single-level scan of `.data/ontologies/` (flattened in Task 1 of this
+      // single-level scan of `config/ontologies/` (flattened in Task 1 of this
       // plan). The Docker bind-mount maps the repo into `/coding` so a host-
       // path and a container-path both resolve via path.join(basePath,
-      // '.data/ontologies').
+      // 'config/ontologies').
       const config = this.configManager.getConfig();
-      const ontologyDir = path.join(this.basePath, '.data/ontologies');
+      const ontologyDir = path.join(this.basePath, 'config/ontologies');
       const registry = new OntologyRegistry({ ontologyDir });
       this.ontology = new LegacyOntologyAdapter(registry);
 

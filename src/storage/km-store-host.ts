@@ -125,10 +125,10 @@ export async function acquireKmStore(opts: AcquireOptions): Promise<AcquiredStor
     exportDir: DATA.graphExportsDir(),
     layout,
     // The curated dir obs-api opens, so a standalone run and an in-process run
-    // see the SAME 61 classes. `.data/ontologies` carries the host upper
+    // see the SAME 61 classes. `config/ontologies` carries the host upper
     // WITHOUT the LearningArtifact axis, and one database read through two
     // vocabularies is decided by how the process happened to be launched.
-    ontologyDir: path.join(root, '.data', 'ontologies', 'obs-api'),
+    ontologyDir: path.join(root, 'config', 'ontologies', 'obs-api'),
     // No `domains`. It is a TOPIC slot, not a tenant slot — see
     // sse-server.ts, which documents the measurement. A tenant name here
     // matches nothing and makes the export filename scope-dependent.

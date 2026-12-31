@@ -39,7 +39,7 @@
  *
  * Defaults:
  *   --database     knowledge
- *   --ontology-dir /Users/Q284340/Agentic/coding/.data/ontologies
+ *   --ontology-dir /Users/Q284340/Agentic/coding/config/ontologies
  *
  * Output: stderr per-batch progress + final JSON summary.
  * Exit 0 when errorRatio <= 0.05; non-zero otherwise.
@@ -62,7 +62,7 @@ function parseArgs(argv) {
   const args = {
     database: 'knowledge',
     exportDir: null,
-    ontologyDir: '/Users/Q284340/Agentic/coding/.data/ontologies',
+    ontologyDir: '/Users/Q284340/Agentic/coding/config/ontologies',
     dryRun: false,
     help: false,
   };

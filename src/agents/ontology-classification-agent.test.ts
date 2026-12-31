@@ -1,7 +1,7 @@
 /**
  * Unit tests for Phase 57 Plan 04 — OntologyClassificationAgent L2 refinement.
  *
- * Plan 04 D-10: the classifier loads 10 L2 classes from `.data/ontologies/
+ * Plan 04 D-10: the classifier loads 10 L2 classes from `config/ontologies/
  * coding.lower.json` via OntologyRegistry at startup, exposes them through a
  * prompt-rendering helper, and falls back gracefully when the lower-onto file
  * is absent. The four behaviour cases below mirror the plan's <behavior> block.
@@ -43,23 +43,23 @@ import { OntologyRegistry } from '@fwornle/km-core';
 
 // ---------------------------------------------------------------------------
 // Tmpdir-isolated registry fixture — copies upper.json + coding-ontology.json
-// + coding.lower.json from the live .data/ontologies/ tree so the registry
+// + coding.lower.json from the live config/ontologies/ tree so the registry
 // chain (upper → coding-ontology → coding.lower) resolves identically to
 // the production load path. We avoid copying the other production ontology
 // files (raas, agentic, etc.) to keep the test deterministic.
 // ---------------------------------------------------------------------------
 
 const REPO_ROOT = (() => {
-  // Walk up from this file's directory looking for `.data/ontologies/upper.json`.
+  // Walk up from this file's directory looking for `config/ontologies/upper.json`.
   // src/agents/<file>.test.ts → dist/agents/<file>.test.js → walk up to repo root.
   let dir = path.dirname(new URL(import.meta.url).pathname);
-  while (dir !== '/' && !fs.existsSync(path.join(dir, '.data/ontologies/upper.json'))) {
+  while (dir !== '/' && !fs.existsSync(path.join(dir, 'config/ontologies/upper.json'))) {
     dir = path.dirname(dir);
   }
   return dir;
 })();
 
-const SOURCE_ONTO_DIR = path.join(REPO_ROOT, '.data/ontologies');
+const SOURCE_ONTO_DIR = path.join(REPO_ROOT, 'config/ontologies');
 
 let tmpDir: string;
 let tmpOntoDir: string;

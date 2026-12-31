@@ -417,7 +417,7 @@ export class InsightGenerationAgent {
   private loadOntologyDescriptions(): void {
     try {
       // Load upper ontology
-      const upperPath = path.join(this.repositoryPath, '.data/ontologies/development-knowledge-ontology.json');
+      const upperPath = path.join(this.repositoryPath, 'config/ontologies/development-knowledge-ontology.json');
       if (fs.existsSync(upperPath)) {
         const upperOntology = JSON.parse(fs.readFileSync(upperPath, 'utf-8'));
         if (upperOntology.entities) {
@@ -433,7 +433,7 @@ export class InsightGenerationAgent {
       }
 
       // Load lower ontology (team-specific) - try 'coding' team by default
-      const lowerPath = path.join(this.repositoryPath, '.data/ontologies/lower/coding-ontology.json');
+      const lowerPath = path.join(this.repositoryPath, 'config/ontologies/lower/coding-ontology.json');
       if (fs.existsSync(lowerPath)) {
         const lowerOntology = JSON.parse(fs.readFileSync(lowerPath, 'utf-8'));
         if (lowerOntology.entities) {

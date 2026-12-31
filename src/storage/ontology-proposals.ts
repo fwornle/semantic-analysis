@@ -4,7 +4,7 @@
  * A suggested class becomes an `ontology` changeset on obs-api
  * (`POST /api/v1/changesets`); the coding curation policy holds every one
  * for review, and accepting it adds the class to the curated ontology and
- * reloads the registry. This replaces `.data/ontologies/suggestions/
+ * reloads the registry. This replaces `config/ontologies/suggestions/
  * pending-classes.json`, which nothing ever read back.
  *
  * Suggestions that could not be applied are dropped here rather than queued

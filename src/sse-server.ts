@@ -96,7 +96,7 @@ const kmStore = new GraphKMStore({
   exportDir: DATA.graphExportsDir(),
   // T4: read every project's export (coding lib/kb/layout.mjs, 'local' mode).
   layout: (await localKbLayout(REPOSITORY_PATH)) as GraphKMStoreOptions['layout'],
-  ontologyDir: path.join(REPOSITORY_PATH, '.data', 'ontologies'),
+  ontologyDir: path.join(REPOSITORY_PATH, 'config', 'ontologies'),
   // No `domains`. It used to say `['coding']`, which was a tenant name in a
   // slot that holds TOPIC names — the only writers of `metadata.domain` set
   // 'development-workflow', 'pattern-analysis', 'cross-analysis'. So it could

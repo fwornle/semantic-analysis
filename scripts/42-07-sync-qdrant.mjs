@@ -13,7 +13,7 @@
  *   node /coding/integrations/semantic-analysis/scripts/42-07-sync-qdrant.mjs \
  *     [--collection=kg_entities] [--qdrant-url=http://coding-qdrant:6333] \
  *     [--database=knowledge] \
- *     [--ontology-dir=/coding/.data/ontologies] \
+ *     [--ontology-dir=/coding/config/ontologies] \
  *     [--batch=100]
  *
  * Emits before/after collection counts on stderr; result JSON on stdout.
@@ -33,7 +33,7 @@ const args = Object.fromEntries(
 const COLLECTION = args.collection || 'kg_entities';
 const QDRANT_URL = args['qdrant-url'] || process.env.QDRANT_URL || 'http://coding-qdrant:6333';
 const DATABASE = args.database || 'knowledge';
-const ONTOLOGY_DIR = args['ontology-dir'] || '/coding/.data/ontologies';
+const ONTOLOGY_DIR = args['ontology-dir'] || '/coding/config/ontologies';
 const BATCH = parseInt(args.batch || '100', 10);
 
 function diag(msg) {

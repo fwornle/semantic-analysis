@@ -2112,8 +2112,8 @@ async function getOntologyConfigManager(): Promise<OntologyConfigManager> {
     const basePath = process.env.KNOWLEDGE_BASE_PATH || repositoryRoot();
     const defaultConfig: ExtendedOntologyConfig = {
       enabled: true,
-      upperOntologyPath: path.join(basePath, '.data/ontologies/development-knowledge-ontology.json'),
-      lowerOntologyPath: path.join(basePath, '.data/ontologies/lower/coding-ontology.json'),
+      upperOntologyPath: path.join(basePath, 'config/ontologies/development-knowledge-ontology.json'),
+      lowerOntologyPath: path.join(basePath, 'config/ontologies/lower/coding-ontology.json'),
       team: 'coding',
       validation: {
         mode: 'lenient',
