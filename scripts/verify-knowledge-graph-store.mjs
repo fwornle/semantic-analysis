@@ -31,7 +31,7 @@
  *         available" warnings. (Skipped inside the container — caller runs
  *         the docker logs check directly. We instead read a passed-in count.)
  *
- *   SC#4: dashboard terminal-state — `.data/workflow-progress.json` shows
+ *   SC#4: dashboard terminal-state — `workflow-progress.json` shows
  *         status === 'completed'. The run's writeTerminalState
  *         helper (Phase 42-07 deliverable) provides this guarantee
  *         unconditionally; this check verifies it.
@@ -64,7 +64,7 @@ const COLLECTION = args.collection || 'coding';
 const QDRANT_URL = args['qdrant-url'] || process.env.QDRANT_URL || 'http://localhost:6333';
 const DATABASE = args.database || 'knowledge';
 const ONTOLOGY_DIR = args['ontology-dir'] || '/coding/.data/ontologies';
-const PROGRESS_FILE = args['progress-file'] || '/coding/.data/workflow-progress.json';
+const PROGRESS_FILE = args['progress-file'] || '/coding/data/var/workflow/workflow-progress.json';
 const SKIP_SC3 = args['skip-sc3'] === 'true';
 
 function diag(msg) {
