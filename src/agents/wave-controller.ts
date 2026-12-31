@@ -578,7 +578,7 @@ export class WaveController {
       // doltConnection) with its JSON exports in lib/paths graphExportsDir() —
       // the same database obs-api and sse-server open.
       //
-      // The curated `.data/ontologies/obs-api/` dir IS now the strict superset
+      // The curated `config/ontologies/obs-api/` dir IS now the strict superset
       // this comment used to claim it was. It wasn't: it carried four symlinks
       // plus learning-artifacts.json and was MISSING six ontologies the parent
       // has (cluster-reprocessing, code-entities, development-knowledge, raas,
@@ -593,7 +593,7 @@ export class WaveController {
         //                 a no-op — do NOT close a store you borrowed.
         //   not injected  a private store on the `knowledge` database, opened against
         //                 the curated ontology dir obs-api uses, because
-        //                 `.data/ontologies` lacks the LearningArtifact axis and
+        //                 `config/ontologies` lacks the LearningArtifact axis and
         //                 a standalone run would see a different vocabulary over
         //                 the same database depending on how it was launched.
         //

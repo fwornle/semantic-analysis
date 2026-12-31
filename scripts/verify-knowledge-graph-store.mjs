@@ -63,7 +63,7 @@ const SINCE = args.since;
 const COLLECTION = args.collection || 'coding';
 const QDRANT_URL = args['qdrant-url'] || process.env.QDRANT_URL || 'http://localhost:6333';
 const DATABASE = args.database || 'knowledge';
-const ONTOLOGY_DIR = args['ontology-dir'] || '/coding/.data/ontologies';
+const ONTOLOGY_DIR = args['ontology-dir'] || '/coding/config/ontologies';
 const PROGRESS_FILE = args['progress-file'] || '/coding/data/var/workflow/workflow-progress.json';
 const SKIP_SC3 = args['skip-sc3'] === 'true';
 

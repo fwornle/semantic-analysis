@@ -38,7 +38,7 @@
  *
  * Defaults:
  *   --database     knowledge
- *   --ontology-dir /Users/Q284340/Agentic/coding/.data/ontologies
+ *   --ontology-dir /Users/Q284340/Agentic/coding/config/ontologies
  *   --team         coding
  *
  * Output:
@@ -64,7 +64,7 @@ function parseArgs(argv) {
   const args = {
     database: 'knowledge',
     exportDir: null,
-    ontologyDir: '/Users/Q284340/Agentic/coding/.data/ontologies',
+    ontologyDir: '/Users/Q284340/Agentic/coding/config/ontologies',
     team: 'coding',
     dryRun: false,
     help: false,
@@ -90,7 +90,7 @@ function printUsage() {
       'Flags:',
       '  --database=<name>     Dolt database to write (default knowledge; KM_DOLT_URL picks the server)',
       '  --export-dir=<path>   JSON export dir (default lib/paths graphExportsDir())',
-      '  --ontology-dir=<path> Ontology dir (default .data/ontologies) — MANDATORY per CLAUDE.md',
+      '  --ontology-dir=<path> Ontology dir (default config/ontologies) — MANDATORY per CLAUDE.md',
       '  --team=<id>           Team to stamp (default "coding")',
       '  --dry-run             Scan + report counts, no writes',
       '  --help                Show this usage and exit 0',

@@ -4,7 +4,7 @@
 
 ## Configurations Owned
 
-- **Ontology:** — (owned by `coding` — this server READS `.data/ontologies/coding-ontology.json` for classification, but does not own it)
+- **Ontology:** — (owned by `coding` — this server READS `config/ontologies/coding-ontology.json` for classification, but does not own it)
 - **LLM providers:** `lib/llm/` (6-tier provider chain: Groq → Gemini → Custom → Anthropic → OpenAI → Ollama) + `config/agents/*.json` (per-agent prompts) + `config/workflows/*.json` (wave-analysis `processOverrides` routing — see `scripts/configure-wave-analysis-routing.sh`)
 - **Ingest adapters:** `src/agents/*.ts` — each agent ingests via `PersistenceAgent`, which writes through `@fwornle/km-core`'s REST router (`POST /api/v1/entities`)
 - **Domain dedup:** `src/agents/dedup-agent.ts` — OpenAI `text-embedding-3-small` + cosine similarity overlay on top of km-core's baseline `LayeredDeduplicator` (with Jaccard text-similarity fallback)

@@ -37,7 +37,7 @@ import {
 } from '@fwornle/km-core';
 
 // ---------------------------------------------------------------------------
-// Tmpdir-isolated ontology fixture — copies the live `.data/ontologies/`
+// Tmpdir-isolated ontology fixture — copies the live `config/ontologies/`
 // upper + coding-ontology files so OntologyConfigManager.initialize()
 // resolves a usable registry. Mirrors the pattern in
 // `ontology-classification-agent.test.ts` which sets up the L2-refinement
@@ -46,21 +46,21 @@ import {
 
 const REPO_ROOT = (() => {
   let dir = path.dirname(new URL(import.meta.url).pathname);
-  while (dir !== '/' && !fs.existsSync(path.join(dir, '.data/ontologies/upper.json'))) {
+  while (dir !== '/' && !fs.existsSync(path.join(dir, 'config/ontologies/upper.json'))) {
     dir = path.dirname(dir);
   }
   return dir;
 })();
 
-const SOURCE_ONTO_DIR = path.join(REPO_ROOT, '.data/ontologies');
+const SOURCE_ONTO_DIR = path.join(REPO_ROOT, 'config/ontologies');
 
 let tmpDir: string;
 
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ontology-classification-agent-hroot-test-'));
   // Mirror the layout the agent constructor expects:
-  // `<basePath>/.data/ontologies/{upper,coding-ontology,coding.lower}.json`.
-  const tmpOntoDir = path.join(tmpDir, '.data/ontologies');
+  // `<basePath>/config/ontologies/{upper,coding-ontology,coding.lower}.json`.
+  const tmpOntoDir = path.join(tmpDir, 'config/ontologies');
   fs.mkdirSync(tmpOntoDir, { recursive: true });
   for (const file of ['upper.json', 'coding-ontology.json', 'coding.lower.json']) {
     const src = path.join(SOURCE_ONTO_DIR, file);
