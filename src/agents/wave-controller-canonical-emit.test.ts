@@ -943,8 +943,13 @@ describe('Phase 42.1 — project-anchor parity (anchor pass)', () => {
     );
     assert.match(
       src,
-      /const alreadyAnchored = new Set<string>\(anchoredByStoredEdge\);/,
-      'alreadyAnchored seeded from stored edges only',
+      /const alreadyAnchored = new Set<string>\(\);/,
+      'alreadyAnchored starts empty',
+    );
+    assert.match(
+      src,
+      /const stored = anchoredByStoredEdge\.get\(e\.name\);\s*const declared = declaredParentOf\(e\);\s*if \(stored && \(declared \? stored\.has\(declared\) : true\)\) alreadyAnchored\.add\(e\.name\);/,
+      'alreadyAnchored seeded from stored edges only, and from the declared parent when there is one',
     );
     assert.doesNotMatch(
       src,
