@@ -17,7 +17,7 @@
     "build": "tsc && shx chmod +x dist/*.js",
     "watch": "tsc --watch",
     "dev": "npm run build && node dist/index.js",
-    "test": "npm run build && node dist/test.js",
+    "test": "npm run build && node scripts/run-tests.mjs",
     "start:sse": "node dist/sse-server.js",
     "start:proxy": "node dist/stdio-proxy.js"
   },
