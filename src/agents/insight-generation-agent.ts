@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync, execSync } from 'child_process';
 import { log } from '../logging.js';
+import { writeTrace } from '../data-paths.js';
 import { SemanticAnalyzer } from './semantic-analyzer.js';
 import { PROCESS_TAGS } from './process-tags.js';
 import { FilenameTracer } from '../utils/filename-tracer.js';
@@ -809,7 +810,6 @@ Best practices, rules, and conventions for using this correctly. What should dev
     const startTime = Date.now();
 
     // ULTRA DEBUG: Write input parameters to trace file (with size limits to prevent Invalid string length errors)
-    const insightInputTrace = `${process.cwd()}/logs/insight-generation-input-${Date.now()}.json`;
     try {
       // Helper to truncate large arrays for debug output
       const truncateForDebug = (obj: any, maxItems = 5): any => {
@@ -835,7 +835,7 @@ Best practices, rules, and conventions for using this correctly. What should dev
         return obj;
       };
 
-      await fs.promises.writeFile(insightInputTrace, JSON.stringify({
+      const insightInputTrace = await writeTrace(`insight-generation-input-${Date.now()}.json`, JSON.stringify({
         timestamp: new Date().toISOString(),
         phase: 'INSIGHT_GENERATION_INPUT',
         params: {
@@ -4462,8 +4462,7 @@ OUTPUT FORMAT (respond with JSON array):
 \`\`\``;
 
       // ULTRA DEBUG: Write pattern extraction prompt to trace file
-      const patternPromptTrace = `${process.cwd()}/logs/pattern-extraction-prompt-${Date.now()}.txt`;
-      await fs.promises.writeFile(patternPromptTrace, `=== PATTERN EXTRACTION PROMPT ===\n${prompt}\n\n=== COMMIT SUMMARY ===\n${JSON.stringify(commitSummary, null, 2)}\n\n=== END ===\n`);
+      const patternPromptTrace = await writeTrace(`pattern-extraction-prompt-${Date.now()}.txt`, `=== PATTERN EXTRACTION PROMPT ===\n${prompt}\n\n=== COMMIT SUMMARY ===\n${JSON.stringify(commitSummary, null, 2)}\n\n=== END ===\n`);
       log(`🔍 TRACE: Pattern extraction prompt written to ${patternPromptTrace}`, 'info');
 
       const analysisResult = await this.semanticAnalyzer.analyzeContent(
@@ -4478,8 +4477,7 @@ OUTPUT FORMAT (respond with JSON array):
       );
 
       // ULTRA DEBUG: Write pattern extraction result to trace file
-      const patternResultTrace = `${process.cwd()}/logs/pattern-extraction-result-${Date.now()}.json`;
-      await fs.promises.writeFile(patternResultTrace, JSON.stringify({
+      const patternResultTrace = await writeTrace(`pattern-extraction-result-${Date.now()}.json`, JSON.stringify({
         timestamp: new Date().toISOString(),
         phase: 'PATTERN_EXTRACTION_RESULT',
         analysisResult
