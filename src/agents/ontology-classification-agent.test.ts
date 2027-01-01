@@ -1,7 +1,7 @@
 /**
  * Unit tests for Phase 57 Plan 04 — OntologyClassificationAgent L2 refinement.
  *
- * Plan 04 D-10: the classifier loads 10 L2 classes from `config/ontologies/
+ * Plan 04 D-10: the classifier loads the L2 classes from `config/ontologies/
  * coding.lower.json` via OntologyRegistry at startup, exposes them through a
  * prompt-rendering helper, and falls back gracefully when the lower-onto file
  * is absent. The four behaviour cases below mirror the plan's <behavior> block.
@@ -86,18 +86,23 @@ afterEach(() => {
 });
 
 // ===========================================================================
-// Test 1 — loadL2Classes returns the 10 classes from coding.lower.json
+// Test 1 — loadL2Classes returns every class of coding.lower.json
 // ===========================================================================
 
 describe('Phase 57-04 — OntologyClassificationAgent L2 refinement', () => {
-  it('Test 1: loadL2Classes returns 10 classes from coding.lower.json with correct L1 parents', () => {
+  it('Test 1: loadL2Classes returns every class of coding.lower.json with correct L1 parents', () => {
     const registry = new OntologyRegistry({ ontologyDir: tmpOntoDir });
     const l2Classes = loadL2Classes(registry);
 
-    assert.equal(l2Classes.length, 10, `expected 10 L2 classes, got ${l2Classes.length}`);
-
+    // The file is the vocabulary; it grows, so the expectation is read from it.
+    const lower = JSON.parse(fs.readFileSync(path.join(tmpOntoDir, 'coding.lower.json'), 'utf8')) as {
+      classes: Record<string, unknown>;
+    };
     const names = l2Classes.map((c) => c.name).sort();
-    const expectedNames = [
+    assert.deepEqual(names, Object.keys(lower.classes).sort(), 'expected exactly the classes of coding.lower.json');
+
+    // The original classes: stored entities carry these names, so none may vanish.
+    for (const name of [
       'BatchSemanticAnalysis',
       'ConstraintMonitor',
       'DockerizedServices',
@@ -108,9 +113,9 @@ describe('Phase 57-04 — OntologyClassificationAgent L2 refinement', () => {
       'OnlineInsight',
       'OnlineObservation',
       'RapidLlmProxy',
-    ].sort();
-
-    assert.deepEqual(names, expectedNames, 'expected exact L2 class name set');
+    ]) {
+      assert.ok(names.includes(name), `L2 class ${name} must stay in the vocabulary`);
+    }
 
     // Every L2 class must extend one of the refinable L1 parents.
     for (const cls of l2Classes) {
@@ -125,7 +130,7 @@ describe('Phase 57-04 — OntologyClassificationAgent L2 refinement', () => {
   // Test 2 — buildL2RefinementPrompt renders refinement step for refinable L1
   // =========================================================================
 
-  it('Test 2: buildL2RefinementPrompt renders 10 class names + descriptions when L1 is Component', () => {
+  it('Test 2: buildL2RefinementPrompt renders every class name + description when L1 is Component', () => {
     const registry = new OntologyRegistry({ ontologyDir: tmpOntoDir });
     const l2Classes = loadL2Classes(registry);
 
@@ -137,7 +142,7 @@ describe('Phase 57-04 — OntologyClassificationAgent L2 refinement', () => {
     assert.match(prompt, /ETM/, 'prompt must contain LiveLoggingSystem description (mentions ETM)');
     assert.match(prompt, /EtmDaemon/, 'prompt must contain EtmDaemon name');
 
-    // All 10 L2 names must appear.
+    // Every L2 name must appear.
     for (const cls of l2Classes) {
       assert.ok(prompt.includes(cls.name), `prompt must contain L2 name ${cls.name}`);
     }
