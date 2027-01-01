@@ -22,6 +22,7 @@
  */
 
 import { existsSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -59,6 +60,8 @@ export interface DataPaths {
   doltConnection(database: string): DoltConnection;
   /** Logs of this machine's processes — NOT tracked. */
   logsDir(): string;
+  /** Prompts and answers of single LLM calls, deleted after two weeks — NOT tracked. */
+  promptTracesDir(): string;
   /** The knowledge-base workflow's progress, reports, traces and checkpoints — NOT tracked. */
   workflowDir(): string;
   /** A rebuildable cache folder, e.g. `graphify` — NOT tracked. */
@@ -152,6 +155,23 @@ export function workflowDir(repositoryPath?: string): string {
 export function logsDir(): string {
   const root = repositoryRoot();
   return dataPathsAt(root)?.logsDir() ?? path.join(root, '.data', 'logs');
+}
+
+/**
+ * Write one debugging trace of an LLM call. Never throws: a trace must not stop an analysis.
+ * @returns the file, or null when it could not be written
+ */
+export async function writeTrace(name: string, content: string): Promise<string | null> {
+  const root = repositoryRoot();
+  const dir = dataPathsAt(root)?.promptTracesDir() ?? path.join(root, '.data', 'logs', 'prompt-traces');
+  const file = path.join(dir, name);
+  try {
+    await mkdir(dir, { recursive: true });
+    await writeFile(file, content);
+    return file;
+  } catch {
+    return null;
+  }
 }
 
 /** The code graph coding's re-index writes, unless `GRAPHIFY_OUT` says otherwise. */

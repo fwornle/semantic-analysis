@@ -7,6 +7,7 @@ import { isMockLLMEnabled, getMockDelay } from '../mock/llm-mock-service.js';
 import { createLLMWithProcess } from './llm-with-process.js';
 import type { AnalyzeEntityCodeInput, AnalyzeEntityCodeResult, AnalysisArtifacts, EntityTraceData } from '../types/wave-types.js';
 import { excerptFor } from '../utils/evidence-files.js';
+import { writeTrace } from '../data-paths.js';
 
 export interface CodeFile {
   path: string;
@@ -97,13 +98,9 @@ export class SemanticAnalysisAgent {
     const docData = options.docAnalysis;
 
     // ULTRA DEBUG: Write input data to trace file (optional, failures are non-fatal)
-    const fs = await import('fs');
-    const logsDir = `${process.cwd()}/logs`;
-    const traceFile = `${logsDir}/semantic-analysis-trace-${Date.now()}.json`;
+    let traceFile: string | null = null;
     try {
-      // Ensure logs directory exists
-      await fs.promises.mkdir(logsDir, { recursive: true });
-      await fs.promises.writeFile(traceFile, JSON.stringify({
+      traceFile = await writeTrace(`semantic-analysis-trace-${Date.now()}.json`, JSON.stringify({
         timestamp: new Date().toISOString(),
         phase: 'INPUT_DATA',
         gitAnalysis: {
@@ -822,9 +819,7 @@ export class SemanticAnalysisAgent {
       const analysisPrompt = this.buildAnalysisPrompt(codeFiles, gitAnalysis, vibeAnalysis, crossAnalysis, codeGraph);
 
       // ULTRA DEBUG: Write LLM prompt to trace file
-      const fs2 = await import('fs');
-      const promptTraceFile = `${process.cwd()}/logs/semantic-analysis-prompt-${Date.now()}.txt`;
-      await fs2.promises.writeFile(promptTraceFile, `=== LLM PROMPT ===\n${analysisPrompt}\n\n=== END PROMPT ===\n`);
+      const promptTraceFile = await writeTrace(`semantic-analysis-prompt-${Date.now()}.txt`, `=== LLM PROMPT ===\n${analysisPrompt}\n\n=== END PROMPT ===\n`);
       log(`🔍 TRACE: LLM prompt written to ${promptTraceFile}`, 'info');
 
       // Use unified LLM service with automatic provider chain and fallback
@@ -858,16 +853,13 @@ export class SemanticAnalysisAgent {
       });
 
       // ULTRA DEBUG: Write LLM response to trace file
-      const fs3 = await import('fs');
-      const responseTraceFile = `${process.cwd()}/logs/semantic-analysis-response-${Date.now()}.txt`;
-      await fs3.promises.writeFile(responseTraceFile, `=== LLM RESPONSE ===\n${response}\n\n=== END RESPONSE ===\n`);
+      const responseTraceFile = await writeTrace(`semantic-analysis-response-${Date.now()}.txt`, `=== LLM RESPONSE ===\n${response}\n\n=== END RESPONSE ===\n`);
       log(`🔍 TRACE: LLM response written to ${responseTraceFile}`, 'info');
 
       const parsedInsights = this.parseInsightsFromLLMResponse(response);
 
       // ULTRA DEBUG: Write parsed insights to trace file
-      const parsedTraceFile = `${process.cwd()}/logs/semantic-analysis-parsed-${Date.now()}.json`;
-      await fs3.promises.writeFile(parsedTraceFile, JSON.stringify({
+      const parsedTraceFile = await writeTrace(`semantic-analysis-parsed-${Date.now()}.json`, JSON.stringify({
         timestamp: new Date().toISOString(),
         phase: 'PARSED_INSIGHTS',
         parsedInsights
