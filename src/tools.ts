@@ -2520,60 +2520,18 @@ async function handleSuggestOntologyExtension(args: {
   let entitiesToAnalyze = args.entities_to_analyze || [];
 
   if (entitiesToAnalyze.length === 0) {
-    // Load entities from knowledge graph export
+    const acquired = await acquireKmStore({ team: await requireTenant() });
     try {
-      const exportPath = path.join(basePath, '.data/knowledge-export/coding.json');
-      const exportContent = await fs.readFile(exportPath, 'utf-8');
-      const exportData = JSON.parse(exportContent);
-
-      if (exportData.entities) {
-        // Get unique entity types that might need classes
-        const entityTypes = new Set<string>();
-        for (const entity of exportData.entities) {
-          if (entity.type) {
-            entityTypes.add(entity.type);
-          }
-        }
-        entitiesToAnalyze = Array.from(entityTypes);
-      }
-    } catch (error) {
-      log("Failed to load entities for analysis", "warning", error);
+      const types = (await acquired.adapter.queryEntities({})).map((e: { entityType?: string }) => e.entityType);
+      entitiesToAnalyze = [...new Set(types)].filter((t): t is string => Boolean(t));
+    } finally {
+      await acquired.release();
     }
   }
 
-  // Load current ontology classes for comparison
-  const upperPath = path.isAbsolute(config.upperOntologyPath!)
-    ? config.upperOntologyPath!
-    : path.join(basePath, config.upperOntologyPath!);
-  const lowerPath = config.lowerOntologyPath
-    ? (path.isAbsolute(config.lowerOntologyPath)
-        ? config.lowerOntologyPath
-        : path.join(basePath, config.lowerOntologyPath))
-    : null;
-
-  const knownClasses = new Set<string>();
-
-  try {
-    const upperContent = await fs.readFile(upperPath, 'utf-8');
-    const upperOntology = JSON.parse(upperContent);
-    if (upperOntology.entityDefinitions) {
-      Object.keys(upperOntology.entityDefinitions).forEach(c => knownClasses.add(c.toLowerCase()));
-    }
-  } catch (error) {
-    // Ignore
-  }
-
-  if (lowerPath) {
-    try {
-      const lowerContent = await fs.readFile(lowerPath, 'utf-8');
-      const lowerOntology = JSON.parse(lowerContent);
-      if (lowerOntology.entityDefinitions) {
-        Object.keys(lowerOntology.entityDefinitions).forEach(c => knownClasses.add(c.toLowerCase()));
-      }
-    } catch (error) {
-      // Ignore
-    }
-  }
+  // The classes obs-api knows: a type it can already classify needs no new class.
+  const registry = new OntologyRegistry({ ontologyDir: path.join(repositoryRoot(), 'config', 'ontologies', 'obs-api') });
+  const knownClasses = new Set(registry.getAllClassNames().map((c) => c.toLowerCase()));
 
   // Find entity types without matching classes
   const unmatchedTypes: string[] = [];

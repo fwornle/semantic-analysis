@@ -1858,25 +1858,6 @@ Respond with JSON only:
       return;
     }
 
-    // Check knowledge export file update
-    const knowledgeExportPath = path.join(this.repositoryPath, '.data', 'knowledge-export', `${this.team}.json`);
-    if (!fs.existsSync(knowledgeExportPath)) {
-      errors.push(`Knowledge export file ${this.team}.json does not exist`);
-    } else {
-      try {
-        const data = JSON.parse(fs.readFileSync(knowledgeExportPath, 'utf8'));
-        if (!data.entities || !Array.isArray(data.entities)) {
-          errors.push(`Knowledge export ${this.team}.json has invalid structure`);
-        }
-
-        if (!data.metadata || !data.metadata.last_updated) {
-          warnings.push(`Knowledge export ${this.team}.json missing update timestamp`);
-        }
-      } catch (error) {
-        errors.push(`Knowledge export ${this.team}.json is not valid JSON`);
-      }
-    }
-
     // Check for entity count increase
     if (result.entitiesCreated !== undefined && result.entitiesCreated === 0) {
       warnings.push('No new entities were created during persistence');
@@ -1885,72 +1866,6 @@ Respond with JSON only:
     // Validate checkpoint updates
     if (!result.checkpointUpdated) {
       warnings.push('Analysis checkpoints may not have been updated');
-    }
-
-    // CRITICAL: Check for orphaned nodes (entities not connected to the hierarchical graph)
-    await this.validateNoOrphanedNodes(errors, warnings);
-  }
-
-  /**
-   * Validate that all entities are connected to the knowledge graph hierarchy
-   * HIERARCHICAL STRUCTURE: CollectiveKnowledge -> Projects -> Topics
-   * This prevents phantom/orphaned nodes in the knowledge graph
-   */
-  private async validateNoOrphanedNodes(errors: string[], warnings: string[]): Promise<void> {
-    try {
-      const knowledgeExportPath = path.join(this.repositoryPath, '.data', 'knowledge-export', `${this.team}.json`);
-
-      if (!fs.existsSync(knowledgeExportPath)) {
-        return; // Can't validate if file doesn't exist
-      }
-
-      const data = JSON.parse(fs.readFileSync(knowledgeExportPath, 'utf8'));
-      const entities = data.entities || [];
-      const relations = data.relations || [];
-
-      // Build set of all entities that participate in relations
-      const entitiesInRelations = new Set<string>();
-      for (const relation of relations) {
-        if (relation.from) entitiesInRelations.add(relation.from);
-        if (relation.to) entitiesInRelations.add(relation.to);
-        if (relation.from_name) entitiesInRelations.add(relation.from_name);
-        if (relation.to_name) entitiesInRelations.add(relation.to_name);
-      }
-
-      // Project nodes, System nodes, and central nodes don't need to be connected
-      const exemptNodes = new Set(['CollectiveKnowledge', 'Coding', 'DynArch', 'Timeline', 'Normalisa', 'Ui', 'Resi', 'Raas']);
-
-      // Find orphaned entities
-      const orphanedEntities: string[] = [];
-      for (const entity of entities) {
-        const entityName = entity.name || entity.entity_name;
-        if (!entityName) continue;
-
-        // Skip exempt nodes
-        if (exemptNodes.has(entityName)) continue;
-        if (entity.entityType === 'Project' || entity.entityType === 'System' || entity.entityType === 'CentralKnowledge') continue;
-
-        // Check if entity participates in any relation
-        if (!entitiesInRelations.has(entityName)) {
-          orphanedEntities.push(entityName);
-        }
-      }
-
-      if (orphanedEntities.length > 0) {
-        errors.push(`ORPHANED NODES DETECTED: ${orphanedEntities.length} entities not connected to knowledge graph: ${orphanedEntities.slice(0, 5).join(', ')}${orphanedEntities.length > 5 ? '...' : ''}`);
-
-        log('Orphaned nodes validation failed', 'error', {
-          orphanedCount: orphanedEntities.length,
-          orphanedEntities: orphanedEntities.slice(0, 10)
-        });
-      } else {
-        log('Orphaned nodes validation passed', 'info', {
-          totalEntities: entities.length,
-          relationsCount: relations.length
-        });
-      }
-    } catch (error) {
-      warnings.push(`Orphaned nodes validation failed: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 

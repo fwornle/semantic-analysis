@@ -32,17 +32,11 @@ export interface WorkflowCheckpoints {
 
 export class CheckpointManager {
   private checkpointPath: string;
-  private repositoryPath: string;
-  private team: string;
 
   /**
    * @param repositoryPath - Path to the repository root
-   * @param team - Optional team name for legacy checkpoint lookups (default: 'coding')
-   *               Supported teams: coding, ui, raas, resi, etc.
    */
-  constructor(repositoryPath: string, team: string = 'coding') {
-    this.repositoryPath = repositoryPath;
-    this.team = team;
+  constructor(repositoryPath: string) {
     this.checkpointPath = path.join(workflowDir(repositoryPath), 'workflow-checkpoints.json');
   }
 
@@ -88,8 +82,7 @@ export class CheckpointManager {
     if (checkpoints.lastVibeAnalysis) {
       return new Date(checkpoints.lastVibeAnalysis);
     }
-    // Fallback: try legacy location in shared memory
-    return this.getLegacyCheckpoint('lastVibeAnalysis');
+    return null;
   }
 
   /**
@@ -114,9 +107,7 @@ export class CheckpointManager {
     if (checkpoints.lastGitAnalysis) {
       return new Date(checkpoints.lastGitAnalysis);
     }
-    // Fallback: try legacy location in shared memory
-    return this.getLegacyCheckpoint('lastGitAnalysis') ||
-           this.getLegacyCheckpoint('lastSuccessfulWorkflowCompletion');
+    return null;
   }
 
   /**
@@ -137,8 +128,7 @@ export class CheckpointManager {
     if (checkpoints.lastSuccessfulWorkflowCompletion) {
       return new Date(checkpoints.lastSuccessfulWorkflowCompletion);
     }
-    // Fallback: try legacy location
-    return this.getLegacyCheckpoint('lastSuccessfulWorkflowCompletion');
+    return null;
   }
 
   /**
@@ -150,80 +140,4 @@ export class CheckpointManager {
     this.saveCheckpoints(checkpoints);
     log('Workflow completion checkpoint updated', 'info', { timestamp: timestamp.toISOString() });
   }
-
-  /**
-   * Try to read a checkpoint from the legacy location (knowledge export JSON)
-   * This provides backward compatibility during migration
-   */
-  private getLegacyCheckpoint(checkpointName: string): Date | null {
-    try {
-      // Use the team-specific export file (supports coding, ui, raas, resi, etc.)
-      const legacyPath = path.join(this.repositoryPath, '.data', 'knowledge-export', `${this.team}.json`);
-
-      if (fs.existsSync(legacyPath)) {
-        const data = JSON.parse(fs.readFileSync(legacyPath, 'utf8'));
-        if (data.metadata?.[checkpointName]) {
-          log('Using legacy checkpoint', 'debug', {
-            checkpoint: checkpointName,
-            value: data.metadata[checkpointName],
-            source: legacyPath
-          });
-          return new Date(data.metadata[checkpointName]);
-        }
-      }
-    } catch (error) {
-      log('Could not read legacy checkpoint', 'debug', { checkpointName, error });
-    }
-    return null;
-  }
-
-  /**
-   * Migrate checkpoints from legacy location to new checkpoint file
-   * Run this once to move existing checkpoints
-   */
-  migrateFromLegacy(): boolean {
-    const checkpoints = this.loadCheckpoints();
-    let migrated = false;
-
-    const checkpointNames = ['lastVibeAnalysis', 'lastGitAnalysis', 'lastSuccessfulWorkflowCompletion'];
-
-    for (const name of checkpointNames) {
-      if (!(checkpoints as any)[name]) {
-        const legacyValue = this.getLegacyCheckpoint(name);
-        if (legacyValue) {
-          (checkpoints as any)[name] = legacyValue.toISOString();
-          migrated = true;
-          log('Migrated checkpoint from legacy location', 'info', { checkpoint: name });
-        }
-      }
-    }
-
-    if (migrated) {
-      this.saveCheckpoints(checkpoints);
-    }
-
-    return migrated;
-  }
-}
-
-// Singleton instances keyed by repositoryPath + team
-const instances: Map<string, CheckpointManager> = new Map();
-
-/**
- * Get or create a CheckpointManager instance
- * @param repositoryPath - Path to the repository root (default: derived from env or file location)
- * @param team - Team name for legacy checkpoint lookups (default: 'coding')
- */
-export function getCheckpointManager(repositoryPath?: string, team: string = 'coding'): CheckpointManager {
-  if (!repositoryPath) {
-    // Use the coding repo path (derived dynamically)
-    repositoryPath = CODING_ROOT;
-  }
-
-  const key = `${repositoryPath}:${team}`;
-  if (!instances.has(key)) {
-    instances.set(key, new CheckpointManager(repositoryPath, team));
-  }
-
-  return instances.get(key)!;
 }
